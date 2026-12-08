@@ -81,6 +81,16 @@ void        sim_destroy(CircuitSim *sim);
 void        sim_add_elm(CircuitSim *sim, CircuitElm *e);
 void        sim_clear(CircuitSim *sim);
 
+/* Удалить элемент по индексу (освобождает память). */
+void        sim_remove_elm(CircuitSim *sim, int index);
+
+/* Удалить элемент по указателю. */
+void        sim_remove_elm_ptr(CircuitSim *sim, CircuitElm *e);
+
+/* Найти элемент, чей ограничивающий прямоугольник содержит точку
+ * (x,y) в мировых координатах. Возвращает индекс или -1. */
+int         sim_find_elm_at(CircuitSim *sim, int x, int y);
+
 /* ------------------------------------------------------------------ */
 /* Анализ и сборка матрицы                                             */
 /* ------------------------------------------------------------------ */

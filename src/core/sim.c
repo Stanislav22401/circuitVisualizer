@@ -96,6 +96,40 @@ void sim_add_elm(CircuitSim *sim, CircuitElm *e)
     sim->elms[sim->elmCount++] = e;
 }
 
+void sim_remove_elm(CircuitSim *sim, int index)
+{
+    if (index < 0 || index >= sim->elmCount)
+        return;
+    CircuitElm *e = sim->elms[index];
+    if (e)
+        elm_destroy(e);
+    /* Сдвигаем остаток массива. */
+    for (int i = index; i < sim->elmCount - 1; i++)
+        sim->elms[i] = sim->elms[i + 1];
+    sim->elmCount--;
+}
+
+void sim_remove_elm_ptr(CircuitSim *sim, CircuitElm *e)
+{
+    for (int i = 0; i < sim->elmCount; i++) {
+        if (sim->elms[i] == e) {
+            sim_remove_elm(sim, i);
+            return;
+        }
+    }
+}
+
+int sim_find_elm_at(CircuitSim *sim, int x, int y)
+{
+    /* Ищем сверху вниз (последний добавленный — верхний). */
+    for (int i = sim->elmCount - 1; i >= 0; i--) {
+        CircuitElm *e = sim->elms[i];
+        if (elm_contains(e, x, y))
+            return i;
+    }
+    return -1;
+}
+
 void sim_clear(CircuitSim *sim)
 {
     for (int i = 0; i < sim->elmCount; i++) {
@@ -104,7 +138,6 @@ void sim_clear(CircuitSim *sim)
             e->destroy(e);
     }
     sim->elmCount = 0;
-
     for (int i = 0; i < sim->nodeCount; i++)
         free(sim->nodes[i].links);
     sim->nodeCount = 0;
