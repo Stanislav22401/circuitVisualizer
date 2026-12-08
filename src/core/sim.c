@@ -128,12 +128,6 @@ void sim_clear(CircuitSim *sim)
 /* Работа с узлами                                                     */
 /* ------------------------------------------------------------------ */
 
-/* Запись карты «координата -> узел» (линейный поиск, схемы малы). */
-typedef struct NodeMapEntry {
-    int x, y;
-    int node;       /* индекс узла, -1 — ещё не назначен */
-} NodeMapEntry;
-
 static CircuitNode *get_node(CircuitSim *sim, int idx)
 {
     if (idx < 0 || idx >= sim->nodeCount)
@@ -182,6 +176,24 @@ static int alloc_node(CircuitSim *sim, int internal)
 /* Анализ схемы                                                        */
 /* ------------------------------------------------------------------ */
 
+/* Union-find для объединения выводов, соединённых проводами. */
+static int uf_find(int *parent, int x)
+{
+    while (parent[x] != x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+    }
+    return x;
+}
+
+static void uf_union(int *parent, int a, int b)
+{
+    int ra = uf_find(parent, a);
+    int rb = uf_find(parent, b);
+    if (ra != rb)
+        parent[ra] = rb;
+}
+
 int analyze_circuit(CircuitSim *sim)
 {
     int i, j;
@@ -196,66 +208,115 @@ int analyze_circuit(CircuitSim *sim)
     if (sim->elmCount == 0)
         return 0;
 
-    /* Карта координат выводов. Размер — по числу выводов с запасом. */
-    int mapCap = 1;
+    /* Собираем все выводы в плоский список «слотов». */
+    int totalPosts = 0;
     for (i = 0; i < sim->elmCount; i++)
-        mapCap += ce_post_count(sim->elms[i]);
-    NodeMapEntry *map = (NodeMapEntry *)calloc((size_t)mapCap, sizeof(NodeMapEntry));
-    int mapSize = 0;
+        totalPosts += ce_post_count(sim->elms[i]);
+
+    int *parent = (int *)malloc((size_t)totalPosts * sizeof(int));
+    int *px = (int *)malloc((size_t)totalPosts * sizeof(int));
+    int *py = (int *)malloc((size_t)totalPosts * sizeof(int));
+    int *ownerElm = (int *)malloc((size_t)totalPosts * sizeof(int));
+    int *ownerNum = (int *)malloc((size_t)totalPosts * sizeof(int));
+
+    int slot = 0;
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        int pc = ce_post_count(ce);
+        for (j = 0; j < pc; j++) {
+            Point p = elm_get_post(ce, j);
+            parent[slot] = slot;
+            px[slot] = p.x;
+            py[slot] = p.y;
+            ownerElm[slot] = i;
+            ownerNum[slot] = j;
+            slot++;
+        }
+    }
+
+    /* Объединяем совпадающие по координатам выводы. */
+    for (i = 0; i < totalPosts; i++) {
+        for (j = i + 1; j < totalPosts; j++) {
+            if (px[i] == px[j] && py[i] == py[j])
+                uf_union(parent, i, j);
+        }
+    }
+
+    /* Провода объединяют свои концы в один узел. */
+    for (i = 0; i < sim->elmCount; i++) {
+        if (sim->elms[i]->type != ELM_WIRE)
+            continue;
+        /* Находим слоты первого и второго вывода провода. */
+        int s0 = -1, s1 = -1;
+        for (j = 0; j < totalPosts; j++) {
+            if (ownerElm[j] == i) {
+                if (ownerNum[j] == 0) s0 = j;
+                else if (ownerNum[j] == 1) s1 = j;
+            }
+        }
+        if (s0 >= 0 && s1 >= 0)
+            uf_union(parent, s0, s1);
+    }
 
     /* Узел 0 — земля. */
     alloc_node(sim, 0);
 
-    /* Регистрируем все выводы земли как узел 0. */
+    /* Корни -> номера узлов. */
+    int *rootNode = (int *)malloc((size_t)totalPosts * sizeof(int));
+    for (i = 0; i < totalPosts; i++)
+        rootNode[i] = -1;
+
+    /* Земля: корень вывода земли получает номер 0. */
+    int gotGround = 0;
     for (i = 0; i < sim->elmCount; i++) {
-        CircuitElm *ce = sim->elms[i];
-        if (ce->type != ELM_GROUND)
+        if (sim->elms[i]->type != ELM_GROUND)
             continue;
-        int pc = ce_post_count(ce);
-        for (j = 0; j < pc; j++) {
-            Point p = elm_get_post(ce, j);
-            map[mapSize].x = p.x;
-            map[mapSize].y = p.y;
-            map[mapSize].node = 0;
-            mapSize++;
+        gotGround = 1;
+        for (j = 0; j < totalPosts; j++) {
+            if (ownerElm[j] == i)
+                rootNode[uf_find(parent, j)] = 0;
         }
     }
 
-    /* Назначаем узлы выводам: одинаковые координаты -> один узел. */
-    for (i = 0; i < sim->elmCount; i++) {
-        CircuitElm *ce = sim->elms[i];
-        if (ce->type == ELM_GROUND)
-            continue;
-        int pc = ce_post_count(ce);
-        for (j = 0; j < pc; j++) {
-            Point p = elm_get_post(ce, j);
-            int px = p.x;
-            int py = p.y;
-            int found = -1;
-            for (int k = 0; k < mapSize; k++) {
-                if (map[k].x == px && map[k].y == py) {
-                    found = k;
+    /* Если земли нет — первую точку первого источника напряжения делаем
+     * землёй (как setGroundNode в оригинале). */
+    if (!gotGround) {
+        for (i = 0; i < sim->elmCount && !gotGround; i++) {
+            CircuitElm *ce = sim->elms[i];
+            int ivs = ce->getVoltageSourceCount ? ce->getVoltageSourceCount(ce) : 0;
+            if (ivs <= 0)
+                continue;
+            for (j = 0; j < totalPosts; j++) {
+                if (ownerElm[j] == i && ownerNum[j] == 0) {
+                    rootNode[uf_find(parent, j)] = 0;
+                    gotGround = 1;
                     break;
                 }
             }
-            int node;
-            if (found >= 0 && map[found].node != -1) {
-                node = map[found].node;
-            } else if (found >= 0) {
-                node = alloc_node(sim, 0);
-                map[found].node = node;
-            } else {
-                node = alloc_node(sim, 0);
-                map[mapSize].x = px;
-                map[mapSize].y = py;
-                map[mapSize].node = node;
-                mapSize++;
-            }
-            ce->nodes[j] = node;
-            node_add_link(sim, node, ce, j);
         }
     }
-    free(map);
+
+    /* Остальным корням — новые номера узлов. */
+    for (i = 0; i < totalPosts; i++) {
+        int r = uf_find(parent, i);
+        if (rootNode[r] == -1)
+            rootNode[r] = alloc_node(sim, 0);
+    }
+
+    /* Назначаем узлы выводам и строим связи. */
+    for (i = 0; i < totalPosts; i++) {
+        CircuitElm *ce = sim->elms[ownerElm[i]];
+        int node = rootNode[uf_find(parent, i)];
+        ce->nodes[ownerNum[i]] = node;
+        node_add_link(sim, node, ce, ownerNum[i]);
+    }
+
+    free(parent);
+    free(px);
+    free(py);
+    free(ownerElm);
+    free(ownerNum);
+    free(rootNode);
 
     /* Подсчёт источников напряжения и определение нелинейности. */
     sim->circuitNonLinear = 0;
