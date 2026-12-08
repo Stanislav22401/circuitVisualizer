@@ -70,20 +70,44 @@ static void test_serialize_roundtrip(void)
     sim_destroy(sim2);
 }
 
-/* Добавление элемента. */
+/* Добавление элемента (протягивание: два клика). */
 static void test_add(void)
 {
     printf("Редактор: добавление элемента\n");
     CircuitSim *sim;
     Editor *ed = make_editor(&sim);
 
-    editor_begin_add(ed, ELM_RESISTOR);
-    editor_commit_add(ed, 160, 160);
+    /* Земля ставится одним кликом. */
+    editor_begin_add(ed, ELM_GROUND);
+    int created = editor_add_click(ed, 160, 160);
+    check_true("земля создана одним кликом", created == 1);
     check_true("элемент добавлен", sim->elmCount == 1);
     check_true("элемент выделен", ed->selCount == 1);
-
-    /* После добавления режим сброшен. */
     check_true("режим добавления сброшен", ed->pendingType == 0);
+
+    /* Двухвыводный элемент: два клика. */
+    editor_begin_add(ed, ELM_RESISTOR);
+    created = editor_add_click(ed, 100, 100);
+    check_true("первый клик не создаёт элемент", created == 0);
+    check_true("идёт протягивание", ed->adding == 1);
+    editor_add_move(ed, 132, 100);
+    created = editor_add_click(ed, 132, 100);
+    check_true("второй клик создаёт элемент", created == 1);
+    check_true("всего 2 элемента", sim->elmCount == 2);
+    check_true("концы заданы протягиванием",
+               sim->elms[1]->x == 100 && sim->elms[1]->x2 == 132);
+
+    /* Призрак строится во время протягивания. */
+    editor_begin_add(ed, ELM_RESISTOR);
+    editor_add_click(ed, 200, 200);
+    CircuitElm *ghost = editor_make_ghost(ed);
+    check_true("призрак создан", ghost != NULL);
+    if (ghost) {
+        check_true("призрак в начальной точке", ghost->x == 200 && ghost->y == 200);
+        elm_destroy(ghost);
+    }
+    editor_cancel_add(ed);
+    check_true("призрак отменён", editor_make_ghost(ed) == NULL);
 
     editor_destroy(ed);
     sim_destroy(sim);
