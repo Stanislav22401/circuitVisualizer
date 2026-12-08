@@ -115,12 +115,6 @@ static void test_lu_singular(void)
 
 static void elm_noop_destroy(CircuitElm *e) { free(e->params); free(e); }
 
-static void elm_set_node_voltage(CircuitElm *e, int n, double v)
-{
-    if (n >= 0 && n < e->postCount)
-        e->volts[n] = v;
-}
-
 /* Резистор между двумя выводами. */
 static void resistor_stamp(CircuitElm *e, CircuitSim *sim)
 {
@@ -137,17 +131,18 @@ static CircuitElm *make_resistor(int x1, int y1, int x2, int y2, double r)
     CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
     e->type = ELM_RESISTOR;
     e->x = x1; e->y = y1;
-    e->postCount = 2;
-    e->postX[0] = x1; e->postY[0] = y1;
-    e->postX[1] = x2; e->postY[1] = y2;
+    e->x2 = x2; e->y2 = y2;
     e->nodes[0] = e->nodes[1] = -1;
     e->voltSource = -1;
     e->params = (double *)malloc(sizeof(double));
     e->params[0] = r;
     e->stamp = resistor_stamp;
     e->calculateCurrent = resistor_calc_current;
-    e->setNodeVoltage = elm_set_node_voltage;
+    e->setNodeVoltage = elm_default_set_node_voltage;
+    e->getPostCount = elm_default_post_count;
     e->destroy = elm_noop_destroy;
+    elm_base_set_points(e);
+    elm_set_bbox(e, 6);
     return e;
 }
 
@@ -170,9 +165,7 @@ static CircuitElm *make_vsource(int x1, int y1, int x2, int y2, double v)
     CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
     e->type = ELM_VOLTAGE_DC;
     e->x = x1; e->y = y1;
-    e->postCount = 2;
-    e->postX[0] = x1; e->postY[0] = y1;
-    e->postX[1] = x2; e->postY[1] = y2;
+    e->x2 = x2; e->y2 = y2;
     e->nodes[0] = e->nodes[1] = -1;
     e->voltSource = -1;
     e->params = (double *)malloc(sizeof(double));
@@ -180,8 +173,11 @@ static CircuitElm *make_vsource(int x1, int y1, int x2, int y2, double v)
     e->stamp = vsrc_stamp;
     e->getVoltageSourceCount = vsrc_vs_count;
     e->setVoltageSource = vsrc_set_vs;
-    e->setNodeVoltage = elm_set_node_voltage;
+    e->setNodeVoltage = elm_default_set_node_voltage;
+    e->getPostCount = elm_default_post_count;
     e->destroy = elm_noop_destroy;
+    elm_base_set_points(e);
+    elm_set_bbox(e, 6);
     return e;
 }
 
@@ -191,12 +187,13 @@ static CircuitElm *make_ground(int x, int y)
     CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
     e->type = ELM_GROUND;
     e->x = x; e->y = y;
-    e->postCount = 1;
-    e->postX[0] = x; e->postY[0] = y;
+    e->x2 = x; e->y2 = y;
     e->nodes[0] = -1;
     e->voltSource = -1;
-    e->setNodeVoltage = elm_set_node_voltage;
+    e->setNodeVoltage = elm_default_set_node_voltage;
     e->destroy = elm_noop_destroy;
+    elm_base_set_points(e);
+    elm_set_bbox(e, 6);
     return e;
 }
 
@@ -272,6 +269,62 @@ static void test_parallel(void)
     sim_destroy(sim);
 }
 
+/* ------------------------------------------------------------------ */
+/* Тесты фабрики и геометрии                                           */
+/* ------------------------------------------------------------------ */
+
+static void test_factory(void)
+{
+    printf("Фабрика: создание резистора через elm_create\n");
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 16, 32, 48, 32);
+    check_true("elm_create вернул элемент", e != NULL);
+    if (!e)
+        return;
+
+    check_true("тип = ELM_RESISTOR", e->type == ELM_RESISTOR);
+    check("сопротивление по умолчанию", e->params[0], 1000.0, 1e-9);
+
+    /* Геометрия: setPoints вызван в конструкторе. */
+    check_true("dn == 32", fabs(e->dn - 32.0) < 1e-9);
+    check_true("point1 == (16,32)", e->point1.x == 16 && e->point1.y == 32);
+    check_true("point2 == (48,32)", e->point2.x == 48 && e->point2.y == 32);
+    check_true("bbox содержит (32,32)", elm_contains(e, 32, 32));
+    check_true("bbox не содержит (32,100)", !elm_contains(e, 32, 100));
+
+    /* Число выводов. */
+    check_true("getPostCount == 2", e->getPostCount(e) == 2);
+    Point p0 = elm_get_post(e, 0);
+    Point p1 = elm_get_post(e, 1);
+    check_true("post0 == (16,32)", p0.x == 16 && p0.y == 32);
+    check_true("post1 == (48,32)", p1.x == 48 && p1.y == 32);
+
+    elm_destroy(e);
+
+    /* Неизвестный тип возвращает NULL. */
+    check_true("elm_create(0) == NULL", elm_create(0, 0, 0, 0, 0) == NULL);
+}
+
+static void test_rotate_flip(void)
+{
+    printf("Геометрия: поворот и отражение\n");
+
+    /* Горизонтальный элемент (16,16)-(48,16). */
+    CircuitElm *e = elm_create(ELM_RESISTOR, 16, 16, 48, 16);
+
+    /* Поворот на 90° вокруг первой точки: (dx,dy)=(32,0) -> (0,-32). */
+    elm_rotate(e);
+    check_true("после поворота x2==16", e->x2 == 16);
+    check_true("после поворота y2==-16", e->y2 == -16);
+
+    /* Отражение меняет местами концы. */
+    elm_flip(e);
+    check_true("после отражения x==16,y==-16", e->x == 16 && e->y == -16);
+    check_true("после отражения x2==16,y2==16", e->x2 == 16 && e->y2 == 16);
+
+    elm_destroy(e);
+}
+
 int main(void)
 {
     printf("=== Тесты численного ядра CircuitVisualizer ===\n\n");
@@ -282,6 +335,10 @@ int main(void)
     test_voltage_divider();
     printf("\n");
     test_parallel();
+    printf("\n");
+    test_factory();
+    printf("\n");
+    test_rotate_flip();
     printf("\n");
 
     if (g_failures == 0) {

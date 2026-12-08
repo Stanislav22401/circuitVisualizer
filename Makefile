@@ -64,7 +64,9 @@ test: $(TESTBIN)
 	@echo "==> Запуск тестов ядра..."
 	@./$(TESTBIN)
 
-$(TESTBIN): src/core/sim.c src/core/lu.c tests/test_core.c
+$(TESTBIN): src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
+            src/core/elements/resistor.c tests/test_core.c
 	@mkdir -p $(dir $@)
 	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core \
-	    src/core/sim.c src/core/lu.c tests/test_core.c -o $@ -lm
+	    src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
+	    src/core/elements/resistor.c tests/test_core.c -o $@ -lm
