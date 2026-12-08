@@ -60,17 +60,14 @@ run: $(TARGET)
 TESTCC  := cc
 TESTBIN := build/test_core
 
+CORE_SRCS := src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
+             $(wildcard src/core/elements/*.c)
+
 test: $(TESTBIN)
 	@echo "==> Запуск тестов ядра..."
 	@./$(TESTBIN)
 
-$(TESTBIN): src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
-            src/core/elements/resistor.c src/core/elements/wire.c \
-            src/core/elements/ground.c src/core/elements/voltage.c \
-            tests/test_core.c
+$(TESTBIN): $(CORE_SRCS) tests/test_core.c
 	@mkdir -p $(dir $@)
 	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc \
-	    src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
-	    src/core/elements/resistor.c src/core/elements/wire.c \
-	    src/core/elements/ground.c src/core/elements/voltage.c \
-	    tests/test_core.c -o $@ -lm
+	    $(CORE_SRCS) tests/test_core.c -o $@ -lm

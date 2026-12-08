@@ -402,7 +402,9 @@ static void test_palette_creation(void)
 {
     printf("Фабрика: все компоненты этапа 3\n");
     int types[] = { ELM_RESISTOR, ELM_WIRE, ELM_GROUND,
-                    ELM_VOLTAGE_DC, ELM_VOLTAGE_SINE };
+                    ELM_VOLTAGE_DC, ELM_VOLTAGE_SINE,
+                    ELM_CAPACITOR, ELM_INDUCTOR, ELM_SWITCH,
+                    ELM_DIODE, ELM_TRANSISTOR };
     for (unsigned i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
         CircuitElm *e = elm_create(types[i], 16, 16, 48, 16);
         char name[64];
@@ -410,6 +412,224 @@ static void test_palette_creation(void)
         check_true(name, e != NULL);
         elm_destroy(e);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* Тесты этапа 4: реактивные и нелинейные компоненты                   */
+/* ------------------------------------------------------------------ */
+
+/* RC-разряд: конденсатор заряжен до 1 В, разряжается через резистор.
+ * Через один шаг напряжение должно слегка упасть. */
+static void test_rc_discharge(void)
+{
+    printf("Схема: RC-разряд\n");
+
+    CircuitSim *sim = sim_create();
+    sim->maxTimeStep = 1e-4;
+    sim->timeStep = 1e-4;
+
+    /* C между узлом A (10,10) и землёй (10,30), R параллельно. */
+    sim_add_elm(sim, ground_create(10, 30, 10, 30));
+    CircuitElm *c = capacitor_create(10, 10, 10, 30, 1e-5);
+    c->params[1] = 1.0;            /* начальное напряжение 1 В */
+    sim_add_elm(sim, c);
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 10, 10, 10, 30)); /* 1к */
+
+    analyze_circuit(sim);
+    check_true("stamp_circuit успех", stamp_circuit(sim) == 0);
+
+    /* Сбрасываем состояние конденсатора (начальное напряжение). */
+    if (c->reset)
+        c->reset(c);
+
+    int rc = run_circuit(sim);
+    check_true("run_circuit успех", rc == 0);
+
+    /* Напряжение на конденсаторе должно упасть, но остаться > 0. */
+    double v = c->volts[0] - c->volts[1];
+    check_true("напряжение уменьшилось", v < 1.0 && v > 0.0);
+
+    sim_destroy(sim);
+}
+
+/* Диод в прямом смещении: небольшой ток при прямом напряжении. */
+static void test_diode_forward(void)
+{
+    printf("Схема: диод в прямом смещении\n");
+
+    /* Источник 5В -> диод -> резистор 1к -> земля.
+     * Ожидаем, что диод проводит: напряжение на нём ~0.6-0.8 В,
+     * ток через резистор положителен. */
+    CircuitSim *sim = sim_create();
+    sim->adjustTimeStep = 1;
+
+    sim_add_elm(sim, ground_create(40, 10, 40, 10));
+    CircuitElm *v = voltage_dc_create(40, 10, 10, 10); /* + на (10,10) */
+    v->params[2] = 5.0;   /* maxVoltage */
+    sim_add_elm(sim, v);
+    CircuitElm *d = diode_create(10, 10, 20, 10);
+    sim_add_elm(sim, d);
+    CircuitElm *r = elm_create(ELM_RESISTOR, 20, 10, 40, 10);
+    sim_add_elm(sim, r);
+
+    analyze_circuit(sim);
+    check_true("stamp_circuit успех", stamp_circuit(sim) == 0);
+    check_true("run_circuit успех", run_circuit(sim) == 0);
+    check_true("схема нелинейная", sim->circuitNonLinear == 1);
+
+    /* Диод в прямом смещении: ток положителен. */
+    check_true("ток через диод > 0", d->current > 0.0);
+    /* Напряжение на диоде в разумных пределах прямого падения. */
+    double vd = d->volts[0] - d->volts[1];
+    check_true("напряжение на диоде ~0.6-0.9В", vd > 0.5 && vd < 0.9);
+
+    sim_destroy(sim);
+}
+
+/* Диод в обратном смещении: практически не проводит. */
+static void test_diode_reverse(void)
+{
+    printf("Схема: диод в обратном смещении\n");
+
+    /* Источник 5В -> диод (обратно) -> резистор -> земля.
+     * Ток должен быть ничтожным. */
+    CircuitSim *sim = sim_create();
+    sim->adjustTimeStep = 1;
+
+    sim_add_elm(sim, ground_create(40, 10, 40, 10));
+    CircuitElm *v = voltage_dc_create(40, 10, 10, 10);
+    v->params[2] = 5.0;
+    sim_add_elm(sim, v);
+    /* Диод развёрнут: анод к земле, катод к источнику. */
+    CircuitElm *d = diode_create(20, 10, 10, 10);
+    sim_add_elm(sim, d);
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 20, 10, 40, 10));
+
+    analyze_circuit(sim);
+    stamp_circuit(sim);
+    int rc = run_circuit(sim);
+    check_true("run_circuit успех", rc == 0);
+
+    check_true("обратный ток ничтожен", fabs(d->current) < 1e-6);
+
+    sim_destroy(sim);
+}
+
+/* RL-цепь: катушка ограничивает нарастание тока. */
+static void test_rl_step(void)
+{
+    printf("Схема: RL-нарастание тока\n");
+
+    CircuitSim *sim = sim_create();
+    sim->maxTimeStep = 1e-7;
+    sim->timeStep = 1e-7;   /* << tau = L/R = 1e-6 */
+
+    /* Источник 5В -> L -> R -> земля. */
+    sim_add_elm(sim, ground_create(40, 10, 40, 10));
+    CircuitElm *v = voltage_dc_create(40, 10, 10, 10);
+    v->params[2] = 5.0;
+    sim_add_elm(sim, v);
+    CircuitElm *l = inductor_create(10, 10, 20, 10, 1e-3);
+    sim_add_elm(sim, l);
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 20, 10, 40, 10));
+
+    analyze_circuit(sim);
+    stamp_circuit(sim);
+
+    /* Несколько шагов — ток должен нарастать. */
+    double prev = 0;
+    int growing = 1;
+    for (int i = 0; i < 5; i++) {
+        run_circuit(sim);
+        if (l->current < prev - 1e-12)
+            growing = 0;
+        prev = l->current;
+    }
+    check_true("ток через катушку нарастает", growing && l->current > 0.0);
+
+    sim_destroy(sim);
+}
+
+/* Переключатель: замкнут — проводит, разомкнут — нет. */
+static void test_switch(void)
+{
+    printf("Компонент: выключатель\n");
+
+    CircuitSim *sim = sim_create();
+    CircuitElm *s = switch_create(10, 10, 30, 10, 0);
+    check_true("замкнут по умолчанию", elm_switch_is_closed(s));
+    elm_switch_toggle(s);
+    check_true("после переключения разомкнут", !elm_switch_is_closed(s));
+
+    sim_add_elm(sim, ground_create(40, 10, 40, 10));
+    CircuitElm *v = voltage_dc_create(40, 10, 10, 10);
+    v->params[2] = 5.0;
+    sim_add_elm(sim, v);
+    sim_add_elm(sim, s);
+    CircuitElm *r = elm_create(ELM_RESISTOR, 30, 10, 40, 10);
+    sim_add_elm(sim, r);
+
+    analyze_circuit(sim);
+    stamp_circuit(sim);
+    run_circuit(sim);
+    /* Разомкнут: ток через резистор практически 0. */
+    check_true("разомкнут: ток ~0", fabs(r->current) < 1e-6);
+
+    /* Замыкаем и пересобираем. */
+    elm_switch_toggle(s);
+    analyze_circuit(sim);
+    stamp_circuit(sim);
+    run_circuit(sim);
+    check_true("замкнут: ток ~5мА", fabs(r->current - 0.005) < 1e-3);
+
+    sim_destroy(sim);
+}
+
+/* Транзистор: NPN-транзистор в активном режиме даёт ток коллектора. */
+static void test_transistor_npn(void)
+{
+    printf("Схема: NPN-транзистор\n");
+
+    CircuitSim *sim = sim_create();
+    sim->adjustTimeStep = 1;
+
+    /* Транзистор: point1 — база, коллектор/эмиттер — из геометрии. */
+    CircuitElm *t = transistor_create(10, 10, 30, 10, 0); /* NPN */
+    Point base = elm_get_post(t, 0);
+    Point coll = elm_get_post(t, 1);
+    Point emit = elm_get_post(t, 2);
+    printf("    база=(%d,%d) коллектор=(%d,%d) эмиттер=(%d,%d)\n",
+           base.x, base.y, coll.x, coll.y, emit.x, emit.y);
+
+    /* Эмиттер — на землю. */
+    sim_add_elm(sim, ground_create(emit.x, emit.y, emit.x, emit.y));
+
+    /* Vcc=5В: + на коллекторе, - на эмиттере (земле). */
+    CircuitElm *vcc = voltage_dc_create(emit.x, emit.y, coll.x, coll.y);
+    vcc->params[2] = 5.0;
+    sim_add_elm(sim, vcc);
+
+    /* Rc=1к от коллектора к эмиттеру. */
+    CircuitElm *rc = elm_create(ELM_RESISTOR, coll.x, coll.y, emit.x, emit.y);
+    rc->params[0] = 1000.0;
+    sim_add_elm(sim, rc);
+
+    /* Vb=5В: + на базе, - на эмиттере (земле). */
+    CircuitElm *vb = voltage_dc_create(emit.x, emit.y, base.x, base.y);
+    vb->params[2] = 5.0;
+    sim_add_elm(sim, vb);
+
+    sim_add_elm(sim, t);
+
+    analyze_circuit(sim);
+    check_true("stamp_circuit успех", stamp_circuit(sim) == 0);
+    check_true("run_circuit успех", run_circuit(sim) == 0);
+    check_true("схема нелинейная", sim->circuitNonLinear == 1);
+
+    /* Ток коллектора должен быть существенно больше нуля. */
+    check_true("ток коллектора > 0", t->current > 0.0);
+
+    sim_destroy(sim);
 }
 
 int main(void)
@@ -432,6 +652,18 @@ int main(void)
     test_sine_source();
     printf("\n");
     test_palette_creation();
+    printf("\n");
+    test_rc_discharge();
+    printf("\n");
+    test_rl_step();
+    printf("\n");
+    test_switch();
+    printf("\n");
+    test_diode_forward();
+    printf("\n");
+    test_diode_reverse();
+    printf("\n");
+    test_transistor_npn();
     printf("\n");
 
     if (g_failures == 0) {
