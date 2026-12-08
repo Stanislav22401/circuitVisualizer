@@ -1,0 +1,293 @@
+/*
+ * tests/test_core.c — автономные тесты численного ядра.
+ *
+ * Собирается и запускается на хосте (нативно), не требует Win32.
+ * Проверяет:
+ *   1. LU-разложение и решение систем A*x=b с известным ответом.
+ *   2. Расчёт простой схемы (делитель напряжения) через ядро MNA.
+ *
+ * Возвращает 0, если все тесты прошли; ненулевое число — код ошибки.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+
+#include "sim.h"
+
+static int g_failures = 0;
+
+static void check(const char *name, double got, double want, double tol)
+{
+    double diff = fabs(got - want);
+    if (diff <= tol) {
+        printf("  [ OK ] %-28s got=%.10g want=%.10g\n", name, got, want);
+    } else {
+        printf("  [FAIL] %-28s got=%.10g want=%.10g (diff=%.3g)\n",
+               name, got, want, diff);
+        g_failures++;
+    }
+}
+
+static void check_true(const char *name, int cond)
+{
+    if (cond) {
+        printf("  [ OK ] %s\n", name);
+    } else {
+        printf("  [FAIL] %s\n", name);
+        g_failures++;
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Тесты LU                                                            */
+/* ------------------------------------------------------------------ */
+
+static double **mat_from(double *vals, int n)
+{
+    double **m = (double **)malloc((size_t)n * sizeof(double *));
+    for (int i = 0; i < n; i++) {
+        m[i] = (double *)malloc((size_t)n * sizeof(double));
+        for (int j = 0; j < n; j++)
+            m[i][j] = vals[i * n + j];
+    }
+    return m;
+}
+
+static void mat_free(double **m, int n)
+{
+    for (int i = 0; i < n; i++)
+        free(m[i]);
+    free(m);
+}
+
+static void test_lu_2x2(void)
+{
+    printf("LU: система 2x2\n");
+    /* 2x + 3y = 8 ; 5x + 4y = 13  ->  x=1, y=2 */
+    double vals[] = { 2, 3, 5, 4 };
+    double **a = mat_from(vals, 2);
+    int ipvt[2];
+    double b[2] = { 8, 13 };
+    int ok = lu_factor(a, 2, ipvt);
+    check_true("lu_factor успех", ok);
+    lu_solve(a, 2, ipvt, b);
+    check("x", b[0], 1.0, 1e-9);
+    check("y", b[1], 2.0, 1e-9);
+    mat_free(a, 2);
+}
+
+static void test_lu_3x3(void)
+{
+    printf("LU: система 3x3\n");
+    /* 3x + 2y - z = 1 ; 2x - 2y + 4z = -2 ; -x + 0.5y - z = 0
+       решение: x=1, y=-2, z=-2 */
+    double vals[] = {
+        3,  2,  -1,
+        2, -2,   4,
+       -1,  0.5, -1
+    };
+    double **a = mat_from(vals, 3);
+    int ipvt[3];
+    double b[3] = { 1, -2, 0 };
+    int ok = lu_factor(a, 3, ipvt);
+    check_true("lu_factor успех", ok);
+    lu_solve(a, 3, ipvt, b);
+    check("x", b[0], 1.0, 1e-9);
+    check("y", b[1], -2.0, 1e-9);
+    check("z", b[2], -2.0, 1e-9);
+    mat_free(a, 3);
+}
+
+static void test_lu_singular(void)
+{
+    printf("LU: вырожденная матрица\n");
+    double vals[] = { 1, 2, 2, 4 };   /* строки линейно зависимы */
+    double **a = mat_from(vals, 2);
+    int ipvt[2];
+    int ok = lu_factor(a, 2, ipvt);
+    check_true("lu_factor обнаружил вырожденность", !ok);
+    mat_free(a, 2);
+}
+
+/* ------------------------------------------------------------------ */
+/* Тестовые элементы (минимальные, только для проверки ядра)          */
+/* ------------------------------------------------------------------ */
+
+static void elm_noop_destroy(CircuitElm *e) { free(e->params); free(e); }
+
+static void elm_set_node_voltage(CircuitElm *e, int n, double v)
+{
+    if (n >= 0 && n < e->postCount)
+        e->volts[n] = v;
+}
+
+/* Резистор между двумя выводами. */
+static void resistor_stamp(CircuitElm *e, CircuitSim *sim)
+{
+    stamp_resistor(sim, e->nodes[0], e->nodes[1], e->params[0]);
+}
+
+static void resistor_calc_current(CircuitElm *e)
+{
+    e->current = (e->volts[0] - e->volts[1]) / e->params[0];
+}
+
+static CircuitElm *make_resistor(int x1, int y1, int x2, int y2, double r)
+{
+    CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
+    e->type = ELM_RESISTOR;
+    e->x = x1; e->y = y1;
+    e->postCount = 2;
+    e->postX[0] = x1; e->postY[0] = y1;
+    e->postX[1] = x2; e->postY[1] = y2;
+    e->nodes[0] = e->nodes[1] = -1;
+    e->voltSource = -1;
+    e->params = (double *)malloc(sizeof(double));
+    e->params[0] = r;
+    e->stamp = resistor_stamp;
+    e->calculateCurrent = resistor_calc_current;
+    e->setNodeVoltage = elm_set_node_voltage;
+    e->destroy = elm_noop_destroy;
+    return e;
+}
+
+/* Источник постоянного напряжения между двумя выводами. */
+static void vsrc_stamp(CircuitElm *e, CircuitSim *sim)
+{
+    stamp_voltage_source(sim, e->nodes[0], e->nodes[1], e->voltSource, e->params[0]);
+}
+
+static int vsrc_vs_count(CircuitElm *e) { (void)e; return 1; }
+
+static void vsrc_set_vs(CircuitElm *e, int n, int vs)
+{
+    (void)n;
+    e->voltSource = vs;
+}
+
+static CircuitElm *make_vsource(int x1, int y1, int x2, int y2, double v)
+{
+    CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
+    e->type = ELM_VOLTAGE_DC;
+    e->x = x1; e->y = y1;
+    e->postCount = 2;
+    e->postX[0] = x1; e->postY[0] = y1;
+    e->postX[1] = x2; e->postY[1] = y2;
+    e->nodes[0] = e->nodes[1] = -1;
+    e->voltSource = -1;
+    e->params = (double *)malloc(sizeof(double));
+    e->params[0] = v;
+    e->stamp = vsrc_stamp;
+    e->getVoltageSourceCount = vsrc_vs_count;
+    e->setVoltageSource = vsrc_set_vs;
+    e->setNodeVoltage = elm_set_node_voltage;
+    e->destroy = elm_noop_destroy;
+    return e;
+}
+
+/* Земля. */
+static CircuitElm *make_ground(int x, int y)
+{
+    CircuitElm *e = (CircuitElm *)calloc(1, sizeof(CircuitElm));
+    e->type = ELM_GROUND;
+    e->x = x; e->y = y;
+    e->postCount = 1;
+    e->postX[0] = x; e->postY[0] = y;
+    e->nodes[0] = -1;
+    e->voltSource = -1;
+    e->setNodeVoltage = elm_set_node_voltage;
+    e->destroy = elm_noop_destroy;
+    return e;
+}
+
+/* ------------------------------------------------------------------ */
+/* Тест схемы: делитель напряжения                                     */
+/* ------------------------------------------------------------------ */
+
+static void test_voltage_divider(void)
+{
+    printf("Схема: делитель напряжения (10В, R1=1к, R2=1к)\n");
+
+    CircuitSim *sim = sim_create();
+
+    /*
+     * Узел A (10В) --- R1 --- Узел B --- R2 --- Земля
+     * Ожидаем VB = 5В.
+     *
+     * Соглашение источника: stampVoltageSource(n1,n2) задаёт V(n2)-V(n1)=v,
+     * «плюс» — на выводе 1 (post1). Поэтому положительный вывод (A) — post1.
+     *
+     *   Земля(30,10) --- V(+ на A) ; (10,10) --- R1 --- (20,10) --- R2 --- (30,10)
+     */
+    sim_add_elm(sim, make_ground(30, 10));
+    sim_add_elm(sim, make_resistor(20, 10, 30, 10, 1000.0)); /* R2 */
+    sim_add_elm(sim, make_resistor(10, 10, 20, 10, 1000.0)); /* R1 */
+    sim_add_elm(sim, make_vsource(30, 10, 10, 10, 10.0));    /* V: + на A(10,10) */
+
+    analyze_circuit(sim);
+    int rc = stamp_circuit(sim);
+    check_true("stamp_circuit успех", rc == 0);
+
+    rc = run_circuit(sim);
+    check_true("run_circuit успех", rc == 0);
+
+    /* Узел B — между R1 и R2. Найдём его по выводу R1[1]. */
+    CircuitElm *r1 = sim->elms[2];
+    int nodeB = r1->nodes[1];
+    double vb = sim_node_voltage(sim, nodeB);
+    check("VB", vb, 5.0, 1e-6);
+
+    /* Ток через R1 = 10/2000 = 5 мА. */
+    check("ток R1", r1->current, 0.005, 1e-9);
+
+    sim_destroy(sim);
+}
+
+/* ------------------------------------------------------------------ */
+/* Тест схемы: два резистора параллельно                               */
+/* ------------------------------------------------------------------ */
+
+static void test_parallel(void)
+{
+    printf("Схема: два резистора параллельно (10В, 1к || 1к)\n");
+    CircuitSim *sim = sim_create();
+
+    /*
+     * Источник 10В между узлом A (10,10) и землёй (10,30).
+     * Два резистора параллельно между A и землёй.
+     */
+    sim_add_elm(sim, make_ground(10, 30));
+    sim_add_elm(sim, make_vsource(10, 30, 10, 10, 10.0)); /* + на A(10,10) */
+    sim_add_elm(sim, make_resistor(10, 10, 10, 30, 1000.0));
+    sim_add_elm(sim, make_resistor(10, 10, 10, 30, 1000.0));
+
+    analyze_circuit(sim);
+    check_true("stamp_circuit успех", stamp_circuit(sim) == 0);
+    check_true("run_circuit успех", run_circuit(sim) == 0);
+
+    CircuitElm *r = sim->elms[2];
+    /* Напряжение на резисторе = 10В, ток = 10/1000 = 10 мА. */
+    check("ток через R", r->current, 0.010, 1e-9);
+
+    sim_destroy(sim);
+}
+
+int main(void)
+{
+    printf("=== Тесты численного ядра CircuitVisualizer ===\n\n");
+    test_lu_2x2();
+    test_lu_3x3();
+    test_lu_singular();
+    printf("\n");
+    test_voltage_divider();
+    printf("\n");
+    test_parallel();
+    printf("\n");
+
+    if (g_failures == 0) {
+        printf("ВСЕ ТЕСТЫ ПРОЙДЕНЫ.\n");
+        return 0;
+    }
+    printf("ПРОВАЛЕНО ТЕСТОВ: %d\n", g_failures);
+    return 1;
+}
