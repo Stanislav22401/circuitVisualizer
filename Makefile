@@ -31,7 +31,7 @@ CFLAGS   := -std=c11 -O2 -Wall -Wextra -municode \
 LDFLAGS  := -mwindows -municode
 LDLIBS   := -lgdi32 -lcomdlg32 -lcomctl32 -luser32 -lkernel32 -lole32
 
-.PHONY: all clean run
+.PHONY: all clean run test
 
 all: $(TARGET)
 
@@ -48,8 +48,23 @@ $(RES): res/app.rc res/app.ico res/resource.h
 	$(WINDRES) -I res -O coff $< -o $@
 
 clean:
-	rm -rf $(OBJDIR) $(TARGET)
+	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN)
 	@echo "==> Очищено."
 
 run: $(TARGET)
 	wine $(TARGET)
+
+# ------------------------------------------------------------------
+# Тесты численного ядра (сборка нативным компилятором хоста).
+# ------------------------------------------------------------------
+TESTCC  := cc
+TESTBIN := build/test_core
+
+test: $(TESTBIN)
+	@echo "==> Запуск тестов ядра..."
+	@./$(TESTBIN)
+
+$(TESTBIN): src/core/sim.c src/core/lu.c tests/test_core.c
+	@mkdir -p $(dir $@)
+	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core \
+	    src/core/sim.c src/core/lu.c tests/test_core.c -o $@ -lm
