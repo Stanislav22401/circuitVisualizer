@@ -1,69 +1,399 @@
 /*
- * ui/window.c — регистрация класса главного окна, создание окна
- * и обработка оконных сообщений.
+ * ui/window.c — главное окно и редактор схемы.
  *
- * На этапе 5 окно отображает тестовую схему с сеткой через GDI
- * (двойная буферизация для устранения мерцания).
+ * Этап 6: интерактивное редактирование — выделение, перетаскивание,
+ * поворот/отражение, добавление из палитры, удаление, копирование/вставка,
+ * отмена/повтор, зум и панорамирование. Вся логика редактирования — в
+ * core/editor.c; здесь только трансляция событий Win32 в вызовы редактора.
  */
 #include "app.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "core/sim.h"
 #include "core/gfx.h"
+#include "core/editor.h"
 #include "core/elements/elements.h"
 #include "render/gfx_gdi.h"
 #include "render/scene.h"
 
-/* Состояние приложения (на этапе 5 — единственная схема). */
+/* Панель палитры (кнопки выбора компонента). */
+#define PALETTE_H 40
+
+/* Идентификаторы команд палитры. */
+#define ID_PALETTE_BASE 3000
+
+/* Состояние приложения. */
 typedef struct AppState {
     CircuitSim *sim;
+    Editor     *ed;
     SceneView   view;
     int         clientW, clientH;
+
+    /* Панель инструментов палитры. */
+    HWND palette[16];
+    int  paletteCount;
+
+    int  spaceDown;      /* пробел зажат (панорамирование) */
+    int  panning;        /* средняя кнопка/пробел + ЛКМ */
 } AppState;
 
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-/* Создать демонстрационную схему (делитель напряжения). */
-static CircuitSim *create_demo_circuit(void)
+/* Типы палитры (порядок кнопок). */
+static const struct { int type; const wchar_t *label; } g_palette[] = {
+    { ELM_RESISTOR,     L"R"  },
+    { ELM_WIRE,         L"W"  },
+    { ELM_GROUND,       L"G"  },
+    { ELM_VOLTAGE_DC,   L"V"  },
+    { ELM_VOLTAGE_SINE, L"~"  },
+    { ELM_CAPACITOR,    L"C"  },
+    { ELM_INDUCTOR,     L"L"  },
+    { ELM_SWITCH,       L"S"  },
+    { ELM_DIODE,        L"D"  },
+    { ELM_TRANSISTOR,   L"T"  },
+};
+
+/* Преобразование экранных координат в мировые. */
+static void screen_to_world(AppState *st, int sx, int sy, int *wx, int *wy)
 {
-    CircuitSim *sim = sim_create();
-    sim->adjustTimeStep = 1;
-
-    /*
-     * Горизонтальный делитель:
-     *   V=10В (200,300)->(200,200) [+ сверху]
-     *   R1=1к (200,200)->(300,200)
-     *   R2=1к (300,200)->(300,300)
-     *   земля (200,300), провод (300,300)->(200,300)
-     *   параллельно: конденсатор (400,200)->(400,300), диод (480,200)->(480,300)
-     */
-    sim_add_elm(sim, ground_create(200, 300, 200, 300));
-    CircuitElm *v = voltage_dc_create(200, 300, 200, 200);
-    v->params[2] = 10.0;
-    sim_add_elm(sim, v);
-    CircuitElm *r1 = elm_create(ELM_RESISTOR, 200, 200, 300, 200);
-    r1->params[0] = 1000.0;
-    sim_add_elm(sim, r1);
-    CircuitElm *r2 = elm_create(ELM_RESISTOR, 300, 200, 300, 300);
-    r2->params[0] = 1000.0;
-    sim_add_elm(sim, r2);
-    sim_add_elm(sim, wire_create(300, 300, 200, 300));
-
-    /* Отдельные ветви для демонстрации форм (подключены к тем же узлам). */
-    sim_add_elm(sim, wire_create(300, 200, 400, 200));
-    sim_add_elm(sim, elm_create(ELM_CAPACITOR, 400, 200, 400, 300));
-    sim_add_elm(sim, wire_create(400, 300, 300, 300));
-
-    sim_add_elm(sim, wire_create(400, 200, 480, 200));
-    sim_add_elm(sim, elm_create(ELM_DIODE, 480, 200, 480, 300));
-    sim_add_elm(sim, wire_create(480, 300, 400, 300));
-
-    analyze_circuit(sim);
-    stamp_circuit(sim);
-    run_circuit(sim);
-    return sim;
+    *wx = (int)((sx - st->ed->originX) / st->ed->scale);
+    *wy = (int)((sy - st->ed->originY) / st->ed->scale);
 }
+
+/* Привязать координату к сетке. */
+static int snap(int v, int step)
+{
+    return ((v + step / 2) / step) * step;
+}
+
+/* Пересобрать и пересчитать схему после изменения. */
+static void rebuild(AppState *st, HWND hWnd)
+{
+    analyze_circuit(st->sim);
+    stamp_circuit(st->sim);
+    run_circuit(st->sim);
+    st->view.scale = st->ed->scale;
+    st->view.originX = st->ed->originX;
+    st->view.originY = st->ed->originY;
+    InvalidateRect(hWnd, NULL, FALSE);
+}
+
+/* ------------------------------------------------------------------ */
+/* Панель палитры                                                      */
+/* ------------------------------------------------------------------ */
+
+static void create_palette(HWND hWnd, HINSTANCE hInst, AppState *st)
+{
+    int n = (int)(sizeof(g_palette) / sizeof(g_palette[0]));
+    st->paletteCount = n;
+    int bw = 44;
+    for (int i = 0; i < n; i++) {
+        st->palette[i] = CreateWindowW(
+            L"BUTTON", g_palette[i].label,
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            i * bw, 2, bw - 2, PALETTE_H - 4,
+            hWnd, (HMENU)(INT_PTR)(ID_PALETTE_BASE + i), hInst, NULL);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Отрисовка                                                           */
+/* ------------------------------------------------------------------ */
+
+static void render_scene(HDC hdc, AppState *st)
+{
+    HDC memDC = CreateCompatibleDC(hdc);
+    HBITMAP bmp = CreateCompatibleBitmap(hdc, st->clientW, st->clientH);
+    HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, bmp);
+
+    RECT rc = { 0, 0, st->clientW, st->clientH };
+    HBRUSH bg = CreateSolidBrush(RGB(255, 255, 255));
+    FillRect(memDC, &rc, bg);
+    DeleteObject(bg);
+
+    Gfx *g = gfx_gdi_create(memDC);
+    g->scale = st->view.scale;
+    g->originX = st->view.originX;
+    g->originY = st->view.originY;
+
+    int wx0 = (int)((0 - g->originX) / g->scale);
+    int wy0 = (int)((PALETTE_H - g->originY) / g->scale);
+    int wx1 = (int)((st->clientW - g->originX) / g->scale);
+    int wy1 = (int)((st->clientH - g->originY) / g->scale);
+
+    scene_draw_grid(g, &st->view, wx0, wy0, wx1, wy1);
+    scene_draw_circuit(g, st->sim, &st->view);
+
+    /* Рамки выделения. */
+    for (int i = 0; i < st->ed->selCount; i++) {
+        CircuitElm *e = st->sim->elms[st->ed->selection[i]];
+        g->setColor(g, GFX_SELECT);
+        g->setLineWidth(g, 2.0);
+        g->drawRect(g, e->bbox[0], e->bbox[1],
+                    e->bbox[2] - e->bbox[0], e->bbox[3] - e->bbox[1]);
+    }
+
+    gfx_gdi_destroy(g);
+
+    BitBlt(hdc, 0, 0, st->clientW, st->clientH, memDC, 0, 0, SRCCOPY);
+    SelectObject(memDC, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(memDC);
+}
+
+/* ------------------------------------------------------------------ */
+/* Оконная процедура                                                   */
+/* ------------------------------------------------------------------ */
+
+static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    AppState *st = (AppState *)GetWindowLongPtrW(hWnd, GWLP_USERDATA);
+
+    switch (msg) {
+    case WM_CREATE: {
+        st = (AppState *)calloc(1, sizeof(AppState));
+        st->sim = sim_create();
+        st->sim->adjustTimeStep = 1;
+        st->ed = editor_create(st->sim);
+        st->view.gridStep = GRID_STEP;
+        st->view.showGrid = 1;
+        st->view.showValues = 1;
+        st->clientW = DEFAULT_WINDOW_W;
+        st->clientH = DEFAULT_WINDOW_H;
+        SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
+
+        create_palette(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
+        return 0;
+    }
+
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hWnd, &ps);
+        if (st)
+            render_scene(hdc, st);
+        EndPaint(hWnd, &ps);
+        return 0;
+    }
+
+    case WM_SIZE:
+        if (st) {
+            st->clientW = LOWORD(lParam);
+            st->clientH = HIWORD(lParam);
+        }
+        return 0;
+
+    case WM_ERASEBKGND:
+        return 1;
+
+    /* ---------------- Мышь ---------------- */
+
+    case WM_LBUTTONDOWN:
+        if (!st)
+            break;
+        SetFocus(hWnd);
+        {
+            int wx, wy;
+            screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+            wx = snap(wx, GRID_STEP);
+            wy = snap(wy, GRID_STEP);
+
+            if (st->ed->pendingType) {
+                /* Установка нового элемента. */
+                st->ed->pendingType = 0;
+                editor_commit_add(st->ed, wx, wy);
+                rebuild(st, hWnd);
+                break;
+            }
+
+            int idx = sim_find_elm_at(st->sim, wx, wy);
+            int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            if (idx >= 0) {
+                if (!editor_is_selected(st->ed, idx))
+                    editor_select(st->ed, idx, ctrl);
+                st->ed->dragging = 1;
+                st->ed->dragStartX = wx;
+                st->ed->dragStartY = wy;
+                st->ed->dragLastX = wx;
+                st->ed->dragLastY = wy;
+                editor_push_undo(st->ed);
+            } else if (!ctrl) {
+                editor_clear_selection(st->ed);
+            }
+            InvalidateRect(hWnd, NULL, FALSE);
+        }
+        return 0;
+
+    case WM_LBUTTONUP:
+        if (st) {
+            st->ed->dragging = 0;
+            st->panning = 0;
+        }
+        return 0;
+
+    case WM_MOUSEMOVE:
+        if (!st)
+            break;
+        {
+            int wx, wy;
+            screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+
+            if (st->panning || (st->spaceDown && (wParam & MK_LBUTTON))) {
+                /* Панорамирование. */
+                st->ed->originX += (wx - st->ed->dragLastX) *
+                                   (int)st->ed->scale;
+                st->ed->originY += (wy - st->ed->dragLastY) *
+                                   (int)st->ed->scale;
+                st->ed->dragLastX = wx;
+                st->ed->dragLastY = wy;
+                rebuild(st, hWnd);
+                break;
+            }
+
+            if (st->ed->dragging) {
+                int sx = snap(wx, GRID_STEP);
+                int sy = snap(wy, GRID_STEP);
+                int dx = sx - st->ed->dragLastX;
+                int dy = sy - st->ed->dragLastY;
+                if (dx || dy) {
+                    editor_move_selection(st->ed, dx, dy);
+                    st->ed->dragLastX = sx;
+                    st->ed->dragLastY = sy;
+                    rebuild(st, hWnd);
+                }
+            }
+        }
+        return 0;
+
+    case WM_MBUTTONDOWN:
+        if (st) {
+            int wx, wy;
+            screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+            st->panning = 1;
+            st->ed->dragLastX = wx;
+            st->ed->dragLastY = wy;
+        }
+        return 0;
+
+    case WM_MBUTTONUP:
+        if (st)
+            st->panning = 0;
+        return 0;
+
+    case WM_MOUSEWHEEL:
+        if (st) {
+            int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+            POINT p = { LOWORD(lParam), HIWORD(lParam) };
+            ScreenToClient(hWnd, &p);
+            double factor = (delta > 0) ? 1.1 : (1.0 / 1.1);
+            editor_zoom(st->ed, factor, p.x, p.y);
+            st->view.scale = st->ed->scale;
+            st->view.originX = st->ed->originX;
+            st->view.originY = st->ed->originY;
+            InvalidateRect(hWnd, NULL, FALSE);
+        }
+        return 0;
+
+    /* ---------------- Клавиатура ---------------- */
+
+    case WM_KEYDOWN:
+        if (!st)
+            break;
+        switch (wParam) {
+        case VK_DELETE:
+        case VK_BACK:
+            editor_delete_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case VK_SPACE:
+            st->spaceDown = 1;
+            break;
+        case 'R':
+            editor_push_undo(st->ed);
+            editor_rotate_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case 'F':
+            editor_push_undo(st->ed);
+            editor_flip_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case 'H':
+            st->view.showValues = !st->view.showValues;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case VK_ESCAPE:
+            st->ed->pendingType = 0;
+            editor_clear_selection(st->ed);
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        default:
+            /* Ctrl+Z / Ctrl+Y / Ctrl+C / Ctrl+V / Ctrl+A. */
+            if (GetKeyState(VK_CONTROL) & 0x8000) {
+                switch (wParam) {
+                case 'Z': editor_undo(st->ed); rebuild(st, hWnd); break;
+                case 'Y': editor_redo(st->ed); rebuild(st, hWnd); break;
+                case 'C': editor_copy(st->ed); break;
+                case 'V': {
+                    POINT p;
+                    GetCursorPos(&p);
+                    ScreenToClient(hWnd, &p);
+                    int wx, wy;
+                    screen_to_world(st, p.x, p.y, &wx, &wy);
+                    editor_paste(st->ed, snap(wx, GRID_STEP), snap(wy, GRID_STEP));
+                    rebuild(st, hWnd);
+                    break;
+                }
+                case 'A': editor_select_all(st->ed);
+                          InvalidateRect(hWnd, NULL, FALSE); break;
+                }
+            }
+            break;
+        }
+        return 0;
+
+    case WM_KEYUP:
+        if (st && wParam == VK_SPACE)
+            st->spaceDown = 0;
+        return 0;
+
+    /* ---------------- Палитра ---------------- */
+
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (st && id >= ID_PALETTE_BASE && id < ID_PALETTE_BASE + st->paletteCount) {
+            int idx = id - ID_PALETTE_BASE;
+            editor_begin_add(st->ed, g_palette[idx].type);
+            SetCursor(LoadCursorW(NULL, IDC_CROSS));
+        }
+        return 0;
+    }
+
+    case WM_CLOSE:
+        DestroyWindow(hWnd);
+        return 0;
+
+    case WM_DESTROY:
+        if (st) {
+            editor_destroy(st->ed);
+            sim_destroy(st->sim);
+            free(st);
+            SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
+        }
+        PostQuitMessage(0);
+        return 0;
+
+    default:
+        break;
+    }
+
+    return DefWindowProcW(hWnd, msg, wParam, lParam);
+}
+
+/* ------------------------------------------------------------------ */
+/* Создание окна                                                       */
+/* ------------------------------------------------------------------ */
 
 ATOM window_register_class(HINSTANCE hInstance, HICON hIcon, HICON hIconSm)
 {
@@ -101,104 +431,4 @@ HWND window_create(HINSTANCE hInstance, int nCmdShow)
     UpdateWindow(hWnd);
 
     return hWnd;
-}
-
-/* Отрисовать сцену в заданный HDC с двойной буферизацией. */
-static void render_scene(HDC hdc, AppState *st)
-{
-    /* Буфер в памяти. */
-    HDC memDC = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, st->clientW, st->clientH);
-    HBITMAP oldBmp = (HBITMAP)SelectObject(memDC, bmp);
-
-    /* Фон. */
-    RECT rc = { 0, 0, st->clientW, st->clientH };
-    HBRUSH bg = CreateSolidBrush(RGB(255, 255, 255));
-    FillRect(memDC, &rc, bg);
-    DeleteObject(bg);
-
-    /* Отрисовка через абстракцию Gfx. */
-    Gfx *g = gfx_gdi_create(memDC);
-    g->scale = st->view.scale;
-    g->originX = st->view.originX;
-    g->originY = st->view.originY;
-
-    /* Видимая область в мировых координатах. */
-    int wx0 = (int)((0 - g->originX) / g->scale);
-    int wy0 = (int)((0 - g->originY) / g->scale);
-    int wx1 = (int)((st->clientW - g->originX) / g->scale);
-    int wy1 = (int)((st->clientH - g->originY) / g->scale);
-
-    scene_draw_grid(g, &st->view, wx0, wy0, wx1, wy1);
-    scene_draw_circuit(g, st->sim, &st->view);
-
-    gfx_gdi_destroy(g);
-
-    /* Копируем буфер в окно. */
-    BitBlt(hdc, 0, 0, st->clientW, st->clientH, memDC, 0, 0, SRCCOPY);
-
-    SelectObject(memDC, oldBmp);
-    DeleteObject(bmp);
-    DeleteDC(memDC);
-}
-
-static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
-{
-    static AppState *st = NULL;
-
-    switch (msg) {
-    case WM_CREATE: {
-        st = (AppState *)calloc(1, sizeof(AppState));
-        st->sim = create_demo_circuit();
-        st->view.scale = 1.0;
-        st->view.originX = 0;
-        st->view.originY = 0;
-        st->view.gridStep = GRID_STEP;
-        st->view.showGrid = 1;
-        st->view.showValues = 1;
-        st->clientW = DEFAULT_WINDOW_W;
-        st->clientH = DEFAULT_WINDOW_H;
-        SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
-        return 0;
-    }
-
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(hWnd, &ps);
-        if (st)
-            render_scene(hdc, st);
-        EndPaint(hWnd, &ps);
-        return 0;
-    }
-
-    case WM_SIZE: {
-        if (st) {
-            st->clientW = LOWORD(lParam);
-            st->clientH = HIWORD(lParam);
-        }
-        return 0;
-    }
-
-    case WM_ERASEBKGND:
-        /* Фон рисуем сами в буфере — избегаем мерцания. */
-        return 1;
-
-    case WM_CLOSE:
-        DestroyWindow(hWnd);
-        return 0;
-
-    case WM_DESTROY:
-        if (st) {
-            sim_destroy(st->sim);
-            free(st);
-            st = NULL;
-        }
-        PostQuitMessage(0);
-        return 0;
-
-    default:
-        break;
-    }
-
-    return DefWindowProcW(hWnd, msg, wParam, lParam);
 }
