@@ -1,0 +1,263 @@
+/*
+ * tests/test_editor.c — тесты редактора схемы и сериализации.
+ *
+ * Не требует Win32: проверяет выделение, добавление/удаление,
+ * перемещение, поворот, отмену/повтор, копирование/вставку и
+ * сохранение/загрузку через текстовый формат.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core/sim.h"
+#include "core/editor.h"
+#include "core/serialize.h"
+#include "core/elements/elements.h"
+
+static int g_failures = 0;
+
+static void check_true(const char *name, int cond)
+{
+    if (cond) {
+        printf("  [ OK ] %s\n", name);
+    } else {
+        printf("  [FAIL] %s\n", name);
+        g_failures++;
+    }
+}
+
+static Editor *make_editor(CircuitSim **simOut)
+{
+    CircuitSim *sim = sim_create();
+    Editor *ed = editor_create(sim);
+    *simOut = sim;
+    return ed;
+}
+
+/* Сериализация: схема сохраняется и загружается без потерь. */
+static void test_serialize_roundtrip(void)
+{
+    printf("Сериализация: сохранение/загрузка\n");
+
+    CircuitSim *sim = sim_create();
+    sim_add_elm(sim, ground_create(100, 200, 100, 200));
+    CircuitElm *r = elm_create(ELM_RESISTOR, 100, 100, 100, 200);
+    r->params[0] = 4700.0;
+    sim_add_elm(sim, r);
+    CircuitElm *v = voltage_dc_create(200, 200, 200, 100);
+    v->params[2] = 12.0;
+    sim_add_elm(sim, v);
+
+    char buf[4096];
+    sim_serialize(sim, buf, sizeof(buf));
+    check_true("сериализация не пуста", strlen(buf) > 0);
+
+    CircuitSim *sim2 = sim_create();
+    sim_deserialize(sim2, buf);
+    check_true("число элементов совпадает", sim2->elmCount == sim->elmCount);
+
+    /* Проверяем параметры резистора после загрузки. */
+    int found = 0;
+    for (int i = 0; i < sim2->elmCount; i++) {
+        if (sim2->elms[i]->type == ELM_RESISTOR) {
+            if (sim2->elms[i]->params[0] == 4700.0)
+                found = 1;
+        }
+    }
+    check_true("номинал резистора сохранён", found);
+
+    sim_destroy(sim);
+    sim_destroy(sim2);
+}
+
+/* Добавление элемента. */
+static void test_add(void)
+{
+    printf("Редактор: добавление элемента\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    editor_begin_add(ed, ELM_RESISTOR);
+    editor_commit_add(ed, 160, 160);
+    check_true("элемент добавлен", sim->elmCount == 1);
+    check_true("элемент выделен", ed->selCount == 1);
+
+    /* После добавления режим сброшен. */
+    check_true("режим добавления сброшен", ed->pendingType == 0);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Удаление выделенного. */
+static void test_delete(void)
+{
+    printf("Редактор: удаление\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    for (int i = 0; i < 3; i++)
+        sim_add_elm(sim, elm_create(ELM_RESISTOR, i * 50, 0, i * 50, 50));
+    editor_select(ed, 1, 0);
+    editor_delete_selection(ed);
+    check_true("осталось 2 элемента", sim->elmCount == 2);
+    check_true("выделение очищено", ed->selCount == 0);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Перемещение. */
+static void test_move(void)
+{
+    printf("Редактор: перемещение\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    sim_add_elm(sim, e);
+    editor_select(ed, 0, 0);
+    editor_move_selection(ed, 16, 32);
+    check_true("x сдвинут", e->x == 116 && e->x2 == 148);
+    check_true("y сдвинут", e->y == 132 && e->y2 == 132);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Поворот. */
+static void test_rotate(void)
+{
+    printf("Редактор: поворот\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    sim_add_elm(sim, e);
+    editor_select(ed, 0, 0);
+    editor_rotate_selection(ed);
+    /* (dx,dy)=(32,0) -> (0,-32): x2=100, y2=68. */
+    check_true("повёрнут на 90°", e->x2 == 100 && e->y2 == 68);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Отмена и повтор. */
+static void test_undo_redo(void)
+{
+    printf("Редактор: отмена/повтор\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    /* Добавляем элемент вручную с push_undo. */
+    editor_push_undo(ed);
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 100, 100, 132, 100));
+    check_true("после добавления 1 элемент", sim->elmCount == 1);
+
+    editor_push_undo(ed);
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 200, 100, 232, 100));
+    check_true("после добавления 2 элемента", sim->elmCount == 2);
+
+    editor_undo(ed);
+    check_true("отмена вернула 1 элемент", sim->elmCount == 1);
+
+    editor_redo(ed);
+    check_true("повтор вернул 2 элемента", sim->elmCount == 2);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Копирование и вставка. */
+static void test_copy_paste(void)
+{
+    printf("Редактор: копирование/вставка\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    e->params[0] = 2200.0;
+    sim_add_elm(sim, e);
+    editor_select(ed, 0, 0);
+    editor_copy(ed);
+    check_true("буфер заполнен", ed->clipLen > 0);
+
+    editor_paste(ed, 300, 300);
+    check_true("элемент вставлен", sim->elmCount == 2);
+    check_true("вставленный выделен", ed->selCount == 1);
+
+    /* Вставленный элемент смещён к точке вставки. */
+    CircuitElm *pasted = sim->elms[1];
+    check_true("номинал сохранён", pasted->params[0] == 2200.0);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Зум и панорамирование. */
+static void test_zoom_pan(void)
+{
+    printf("Редактор: зум/панорамирование\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    double s0 = ed->scale;
+    editor_zoom(ed, 1.1, 0, 0);
+    check_true("масштаб увеличился", ed->scale > s0);
+
+    editor_zoom(ed, 100.0, 0, 0);
+    check_true("масштаб ограничен сверху", ed->scale <= 4.0);
+    editor_zoom(ed, 0.001, 0, 0);
+    check_true("масштаб ограничен снизу", ed->scale >= 0.25);
+
+    int ox = ed->originX;
+    editor_pan(ed, 10, 20);
+    check_true("панорамирование сдвинуло вид", ed->originX == ox + 10);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Поиск элемента под точкой. */
+static void test_find_at(void)
+{
+    printf("Редактор: поиск элемента под курсором\n");
+    CircuitSim *sim = sim_create();
+
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 100, 100, 132, 100));
+    check_true("найден в точке (116,100)", sim_find_elm_at(sim, 116, 100) == 0);
+    check_true("не найден далеко", sim_find_elm_at(sim, 500, 500) == -1);
+
+    sim_destroy(sim);
+}
+
+int main(void)
+{
+    printf("=== Тесты редактора схемы ===\n\n");
+    test_serialize_roundtrip();
+    printf("\n");
+    test_add();
+    printf("\n");
+    test_delete();
+    printf("\n");
+    test_move();
+    printf("\n");
+    test_rotate();
+    printf("\n");
+    test_undo_redo();
+    printf("\n");
+    test_copy_paste();
+    printf("\n");
+    test_zoom_pan();
+    printf("\n");
+    test_find_at();
+    printf("\n");
+
+    if (g_failures == 0) {
+        printf("ВСЕ ТЕСТЫ РЕДАКТОРА ПРОЙДЕНЫ.\n");
+        return 0;
+    }
+    printf("ПРОВАЛЕНО ТЕСТОВ: %d\n", g_failures);
+    return 1;
+}
