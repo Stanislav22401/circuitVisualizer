@@ -37,23 +37,6 @@
 #define WNDCLASS_MAIN   L"CircuitVisualizerMainWnd"
 
 /* ------------------------------------------------------------------ */
-/* Типы элементов схемы (палитра MVP)                                  */
-/* ------------------------------------------------------------------ */
-
-typedef enum ElmType {
-    ELM_RESISTOR = 1,
-    ELM_WIRE,
-    ELM_GROUND,
-    ELM_VOLTAGE_DC,
-    ELM_VOLTAGE_SINE,
-    ELM_CAPACITOR,
-    ELM_INDUCTOR,
-    ELM_SWITCH,
-    ELM_DIODE,
-    ELM_TRANSISTOR
-} ElmType;
-
-/* ------------------------------------------------------------------ */
 /* Общие константы                                                     */
 /* ------------------------------------------------------------------ */
 
