@@ -27,6 +27,20 @@ static int ground_post_count(CircuitElm *e)
     return 1;
 }
 
+static void ground_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : GFX_BLACK);
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->point1.x, e->point1.y + 12);
+    /* Три горизонтальные линии символа земли. */
+    int widths[3] = { 20, 12, 4 };
+    for (int i = 0; i < 3; i++) {
+        int y = e->point1.y + 12 + i * 5;
+        gfx_draw_thick_line(g, e->point1.x - widths[i] / 2, y,
+                            e->point1.x + widths[i] / 2, y);
+    }
+    elm_draw_posts(e, g);
+}
+
 static void ground_destroy(CircuitElm *e)
 {
     free(e->params);
@@ -54,6 +68,7 @@ CircuitElm *ground_create(int x, int y, int x2, int y2)
     e->nodes[0] = -1;
 
     e->setPoints = ground_set_points;
+    e->draw = ground_draw;
     e->getPostCount = ground_post_count;
     e->setNodeVoltage = elm_default_set_node_voltage;
     e->dump = ground_dump;

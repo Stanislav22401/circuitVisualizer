@@ -6,6 +6,7 @@
  *   - обратный Эйлер (FLAG_BACK_EULER):            R = L/dt.
  */
 #include <stdlib.h>
+#include <math.h>
 
 #include "elements.h"
 #include "../sim.h"
@@ -26,6 +27,46 @@ static void ind_set_points(CircuitElm *e)
     elm_base_set_points(e);
     elm_calc_leads(e, 32);
     elm_set_bbox(e, 8);
+}
+
+static void ind_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    elm_draw_leads(e, g);
+
+    /* Полукруглые петли между усами. */
+    double len = e->dn;
+    if (len < 1) len = 1;
+    int loops = 4;
+    double ux = (e->lead2.x - e->lead1.x) / len;
+    double uy = (e->lead2.y - e->lead1.y) / len;
+    double px = -uy, py = ux;   /* нормаль */
+
+    g->setLineWidth(g, 3.0);
+    for (int i = 0; i < loops; i++) {
+        double f0 = (double)i / loops;
+        double f1 = (double)(i + 1) / loops;
+        int ax = (int)(e->lead1.x + (e->lead2.x - e->lead1.x) * f0);
+        int ay = (int)(e->lead1.y + (e->lead2.y - e->lead1.y) * f0);
+        int bx = (int)(e->lead1.x + (e->lead2.x - e->lead1.x) * f1);
+        int by = (int)(e->lead1.y + (e->lead2.y - e->lead1.y) * f1);
+        /* Дуга из сегментов наружу. */
+        int segs = 6;
+        int lastx = ax, lasty = ay;
+        for (int k = 1; k <= segs; k++) {
+            double t = (double)k / segs;
+            double mx = ax + (bx - ax) * t;
+            double my = ay + (by - ay) * t;
+            double bump = sin(t * 3.14159265) * 8;
+            int qx = (int)(mx + px * bump);
+            int qy = (int)(my + py * bump);
+            g->drawLine(g, lastx, lasty, qx, qy);
+            lastx = qx; lasty = qy;
+        }
+    }
+    g->setLineWidth(g, 1.0);
+
+    elm_draw_posts(e, g);
 }
 
 static int ind_is_trapezoidal(CircuitElm *e)
@@ -120,6 +161,7 @@ CircuitElm *inductor_create(int x, int y, int x2, int y2, double l)
     e->state = st;
 
     e->setPoints = ind_set_points;
+    e->draw = ind_draw;
     e->stamp = ind_stamp;
     e->doStep = ind_do_step;
     e->startIteration = ind_start_iteration;

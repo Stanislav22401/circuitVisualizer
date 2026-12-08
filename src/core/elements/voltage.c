@@ -35,6 +35,30 @@ static void voltage_set_points(CircuitElm *e)
     elm_set_bbox(e, 17);
 }
 
+static void voltage_draw(CircuitElm *e, Gfx *g)
+{
+    int wf = (int)e->params[VF_WAVEFORM];
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    elm_draw_leads(e, g);
+
+    Point mid;
+    elm_interp_point(e->lead1, e->lead2, &mid, 0.5);
+
+    if (wf == WF_DC) {
+        /* Две параллельные пластины. */
+        g->setColor(g, elm_voltage_color(e->volts[0]));
+        gfx_draw_thick_line(g, mid.x - 4, mid.y - 10, mid.x - 4, mid.y + 10);
+        g->setColor(g, elm_voltage_color(e->volts[1]));
+        gfx_draw_thick_line(g, mid.x + 4, mid.y - 10, mid.x + 4, mid.y + 10);
+    } else {
+        /* Окружность с волной. */
+        g->setColor(g, GFX_GRAY);
+        g->drawOval(g, mid.x - 17, mid.y - 17, 34, 34);
+        g->drawString(g, "~", mid.x - 5, mid.y + 6);
+    }
+    elm_draw_posts(e, g);
+}
+
 static double voltage_get_voltage(CircuitElm *e, CircuitSim *sim)
 {
     int wf = (int)e->params[VF_WAVEFORM];
@@ -126,6 +150,7 @@ static CircuitElm *voltage_create(int x, int y, int x2, int y2, int waveform)
     e->params[VF_PHASE]      = 0.0;
 
     e->setPoints = voltage_set_points;
+    e->draw = voltage_draw;
     e->stamp = voltage_stamp;
     e->doStep = voltage_do_step;
     e->calculateCurrent = voltage_calc_current;

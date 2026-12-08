@@ -32,6 +32,41 @@ static void trans_set_points(CircuitElm *e)
     elm_set_bbox(e, 16);
 }
 
+static void trans_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+
+    Point base = elm_get_post(e, 0);
+    Point coll = elm_get_post(e, 1);
+    Point emit = elm_get_post(e, 2);
+
+    /* База -> середина базы. */
+    Point center;
+    elm_interp_point(base, coll, &center, 0.5);
+    center.x = base.x + (coll.x - base.x) / 2;
+    center.y = base.y + (coll.y - base.y) / 2;
+
+    /* Окружность. */
+    g->setColor(g, GFX_GRAY);
+    g->drawOval(g, center.x - 16, center.y - 16, 32, 32);
+
+    /* Вертикальная база. */
+    Point btop, bbot;
+    elm_interp_point_g(base, coll, &btop, 0.4, 8);
+    elm_interp_point_g(base, coll, &bbot, 0.4, -8);
+    g->setColor(g, elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, btop.x, btop.y, bbot.x, bbot.y);
+    gfx_draw_thick_line(g, base.x, base.y, btop.x, btop.y);
+
+    /* Коллектор и эмиттер. */
+    g->setColor(g, elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, btop.x, btop.y, coll.x, coll.y);
+    g->setColor(g, elm_voltage_color(e->volts[2]));
+    gfx_draw_thick_line(g, bbot.x, bbot.y, emit.x, emit.y);
+
+    elm_draw_posts(e, g);
+}
+
 /* Позиции выводов: 0 — база (point1), 1 — коллектор, 2 — эмиттер.
  * Коллектор и эмиттер смещены перпендикулярно у point2. */
 static Point trans_get_post(CircuitElm *e, int n)
@@ -230,6 +265,7 @@ CircuitElm *transistor_create(int x, int y, int x2, int y2, int pnp)
     e->state = st;
 
     e->setPoints = trans_set_points;
+    e->draw = trans_draw;
     e->stamp = trans_stamp;
     e->doStep = trans_do_step;
     e->calculateCurrent = trans_calc_current;

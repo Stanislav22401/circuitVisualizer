@@ -36,6 +36,29 @@ static void diode_set_points(CircuitElm *e)
     elm_set_bbox(e, 8);
 }
 
+static void diode_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    elm_draw_leads(e, g);
+
+    /* Треугольник (анод) вершиной к катоду. */
+    Point a, b;
+    elm_interp_point_g(e->lead1, e->lead2, &a, 0.5, 8);
+    elm_interp_point_g(e->lead1, e->lead2, &b, 0.5, -8);
+    int xs[3] = { a.x, b.x, e->lead2.x };
+    int ys[3] = { a.y, b.y, e->lead2.y };
+    g->fillPolygon(g, xs, ys, 3);
+
+    /* Катодная линия. */
+    Point c1, c2;
+    elm_interp_point_g(e->lead1, e->lead2, &c1, 1.0, 8);
+    elm_interp_point_g(e->lead1, e->lead2, &c2, 1.0, -8);
+    g->setColor(g, elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, c1.x, c1.y, c2.x, c2.y);
+
+    elm_draw_posts(e, g);
+}
+
 static double diode_limit_step(DiodeState *st, CircuitSim *sim,
                                double vnew, double vold)
 {
@@ -141,6 +164,7 @@ CircuitElm *diode_create(int x, int y, int x2, int y2)
     e->state = st;
 
     e->setPoints = diode_set_points;
+    e->draw = diode_draw;
     e->stamp = diode_stamp;
     e->doStep = diode_do_step;
     e->calculateCurrent = diode_calc_current;

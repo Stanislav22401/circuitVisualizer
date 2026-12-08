@@ -16,6 +16,13 @@ static void wire_set_points(CircuitElm *e)
     elm_set_bbox(e, 3);
 }
 
+static void wire_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->point2.x, e->point2.y);
+    elm_draw_posts(e, g);
+}
+
 static void wire_calc_current(CircuitElm *e)
 {
     /* Ток провода определяется ядром через соседние элементы; здесь
@@ -48,6 +55,7 @@ CircuitElm *wire_create(int x, int y, int x2, int y2)
     e->nodes[0] = e->nodes[1] = -1;
 
     e->setPoints = wire_set_points;
+    e->draw = wire_draw;
     e->calculateCurrent = wire_calc_current;
     e->getPostCount = elm_default_post_count;
     e->setNodeVoltage = elm_default_set_node_voltage;

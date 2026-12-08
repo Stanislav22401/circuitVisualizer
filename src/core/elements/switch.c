@@ -19,6 +19,31 @@ static void switch_set_points(CircuitElm *e)
     elm_set_bbox(e, 16);
 }
 
+static void switch_draw(CircuitElm *e, Gfx *g)
+{
+    int closed = (e->flags & 1) == 0;
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    /* Первый ус. */
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->lead1.x, e->lead1.y);
+    /* Второй ус. */
+    gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->point2.x, e->point2.y);
+
+    if (closed) {
+        /* Замкнут: линия между усами. */
+        gfx_draw_thick_line(g, e->lead1.x, e->lead1.y, e->lead2.x, e->lead2.y);
+    } else {
+        /* Разомкнут: наклонный рычаг. */
+        double len = e->dn;
+        if (len < 1) len = 1;
+        double px = -e->dy / len, py = e->dx / len;
+        int ex = (int)(e->lead1.x + (e->lead2.x - e->lead1.x) * 0.6 + px * 10);
+        int ey = (int)(e->lead1.y + (e->lead2.y - e->lead1.y) * 0.6 + py * 10);
+        gfx_draw_thick_line(g, e->lead1.x, e->lead1.y, ex, ey);
+        gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->lead2.x, e->lead2.y);
+    }
+    elm_draw_posts(e, g);
+}
+
 static double switch_resistance(CircuitElm *e)
 {
     return (e->flags & 1) ? SW_OPEN_R : SW_CLOSED_R;
@@ -61,6 +86,7 @@ CircuitElm *switch_create(int x, int y, int x2, int y2, int open)
     e->nodes[0] = e->nodes[1] = -1;
 
     e->setPoints = switch_set_points;
+    e->draw = switch_draw;
     e->stamp = switch_stamp;
     e->calculateCurrent = switch_calc_current;
     e->getPostCount = elm_default_post_count;

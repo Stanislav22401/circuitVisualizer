@@ -34,6 +34,33 @@ static void cap_set_points(CircuitElm *e)
     elm_set_bbox(e, 12);
 }
 
+static void cap_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->lead1.x, e->lead1.y);
+    g->setColor(g, elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, e->point2.x, e->point2.y, e->lead2.x, e->lead2.y);
+
+    /* Две пластины перпендикулярно линии. */
+    Point qa, qb;
+    elm_interp_point_g(e->point1, e->point2, &qa, 0.5, 12);
+    elm_interp_point_g(e->point1, e->point2, &qb, 0.5, -12);
+    double ux = (e->point2.x - e->point1.x) / (e->dn == 0 ? 1 : e->dn);
+    double uy = (e->point2.y - e->point1.y) / (e->dn == 0 ? 1 : e->dn);
+
+    int ax = (int)(qa.x + ux * -3), ay = (int)(qa.y + uy * -3);
+    int bx = (int)(qb.x + ux * -3), by = (int)(qb.y + uy * -3);
+    int cx = (int)(qa.x + ux * 3),  cy = (int)(qa.y + uy * 3);
+    int dx = (int)(qb.x + ux * 3),  dy = (int)(qb.y + uy * 3);
+
+    g->setColor(g, elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, ax, ay, bx, by);
+    g->setColor(g, elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, cx, cy, dx, dy);
+
+    elm_draw_posts(e, g);
+}
+
 static int cap_is_trapezoidal(CircuitElm *e)
 {
     return (e->flags & FLAG_BACK_EULER) == 0;
@@ -138,6 +165,7 @@ CircuitElm *capacitor_create(int x, int y, int x2, int y2, double c)
     e->state = st;
 
     e->setPoints = cap_set_points;
+    e->draw = cap_draw;
     e->stamp = cap_stamp;
     e->doStep = cap_do_step;
     e->startIteration = cap_start_iteration;

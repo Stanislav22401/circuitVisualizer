@@ -16,6 +16,37 @@ static void resistor_set_points(CircuitElm *e)
     elm_set_bbox(e, 6);
 }
 
+static void resistor_draw(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    elm_draw_leads(e, g);
+
+    /* Зигзаг между усами. */
+    double len = e->dn;
+    if (len < 1) len = 1;
+    int hs = (e->dn < 30) ? 2 : 6;
+    int xs[6], ys[6];
+    int n = 0;
+    double ux = (e->lead2.x - e->lead1.x) / len;
+    double uy = (e->lead2.y - e->lead1.y) / len;
+    double px = -uy, py = ux;   /* нормаль */
+
+    xs[n] = e->lead1.x; ys[n] = e->lead1.y; n++;
+    for (int i = 0; i < 4; i++) {
+        double f = (1 + 4 * i) / 16.0;
+        double s = (i % 2 == 0) ? hs : -hs;
+        xs[n] = (int)(e->lead1.x + ux * len * f + px * s);
+        ys[n] = (int)(e->lead1.y + uy * len * f + py * s);
+        n++;
+    }
+    xs[n] = e->lead2.x; ys[n] = e->lead2.y; n++;
+    g->setLineWidth(g, 3.0);
+    g->drawPolyline(g, xs, ys, n);
+    g->setLineWidth(g, 1.0);
+
+    elm_draw_posts(e, g);
+}
+
 static void resistor_stamp(CircuitElm *e, CircuitSim *sim)
 {
     stamp_resistor(sim, e->nodes[0], e->nodes[1], e->params[0]);
@@ -55,6 +86,7 @@ CircuitElm *resistor_create(int x, int y, int x2, int y2, double r)
     e->params[0] = (r <= 0) ? 1e-9 : r;
 
     e->setPoints = resistor_set_points;
+    e->draw = resistor_draw;
     e->stamp = resistor_stamp;
     e->calculateCurrent = resistor_calc_current;
     e->getPostCount = elm_default_post_count;
