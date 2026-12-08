@@ -1,0 +1,79 @@
+/* res/app.rc — ресурсы приложения CircuitVisualizer */
+
+#pragma code_page(65001)
+
+#include <windows.h>
+#include "resource.h"
+
+/* Иконка приложения */
+IDI_APPICON ICON "app.ico"
+
+/* Главное меню */
+IDR_MAINMENU MENU
+BEGIN
+    POPUP "Файл"
+    BEGIN
+        MENUITEM "Новый\tCtrl+N",          IDM_FILE_NEW
+        MENUITEM "Открыть...\tCtrl+O",     IDM_FILE_OPEN
+        MENUITEM "Сохранить\tCtrl+S",      IDM_FILE_SAVE
+        MENUITEM "Сохранить как...",       IDM_FILE_SAVEAS
+        MENUITEM SEPARATOR
+        MENUITEM "Выход\tAlt+F4",          IDM_FILE_EXIT
+    END
+    POPUP "Правка"
+    BEGIN
+        MENUITEM "Отменить\tCtrl+Z",       IDM_EDIT_UNDO
+        MENUITEM "Повторить\tCtrl+Y",      IDM_EDIT_REDO
+        MENUITEM SEPARATOR
+        MENUITEM "Копировать\tCtrl+C",     IDM_EDIT_COPY
+        MENUITEM "Вставить\tCtrl+V",       IDM_EDIT_PASTE
+        MENUITEM "Удалить\tDel",           IDM_EDIT_DELETE
+        MENUITEM "Выделить всё\tCtrl+A",   IDM_EDIT_SELECTALL
+        MENUITEM SEPARATOR
+        MENUITEM "Повернуть\tR",           IDM_EDIT_ROTATE
+        MENUITEM "Отразить\tF",            IDM_EDIT_FLIP
+    END
+    POPUP "Симуляция"
+    BEGIN
+        MENUITEM "Запуск/Стоп\tSpace",     IDM_SIM_RUN
+        MENUITEM "Сброс\tEsc",             IDM_SIM_RESET
+        MENUITEM "Шаг",                    IDM_SIM_STEP
+        MENUITEM SEPARATOR
+        MENUITEM "Скорость +",             IDM_SIM_SPEEDUP
+        MENUITEM "Скорость -",             IDM_SIM_SPEEDDOWN
+    END
+    POPUP "Вид"
+    BEGIN
+        MENUITEM "Показать сетку",         IDM_VIEW_GRID
+        MENUITEM "Показать значения\tH",   IDM_VIEW_VALUES
+        MENUITEM "Показать токи",          IDM_VIEW_CURRENTS
+        MENUITEM SEPARATOR
+        MENUITEM "Увеличить\tCtrl++",      IDM_VIEW_ZOOMIN
+        MENUITEM "Уменьшить\tCtrl+-",      IDM_VIEW_ZOOMOUT
+        MENUITEM "Осциллограф",            IDM_VIEW_SCOPE
+    END
+    POPUP "Справка"
+    BEGIN
+        MENUITEM "Горячие клавиши",        IDM_HELP_SHORTCUTS
+        MENUITEM "О программе",            IDM_HELP_ABOUT
+    END
+END
+
+/* Таблица акселераторов */
+IDR_MAINACCEL ACCELERATORS
+BEGIN
+    "N",            IDM_FILE_NEW,       VIRTKEY, CONTROL
+    "O",            IDM_FILE_OPEN,      VIRTKEY, CONTROL
+    "S",            IDM_FILE_SAVE,      VIRTKEY, CONTROL
+    "Z",            IDM_EDIT_UNDO,      VIRTKEY, CONTROL
+    "Y",            IDM_EDIT_REDO,      VIRTKEY, CONTROL
+    "C",            IDM_EDIT_COPY,      VIRTKEY, CONTROL
+    "V",            IDM_EDIT_PASTE,     VIRTKEY, CONTROL
+    "A",            IDM_EDIT_SELECTALL, VIRTKEY, CONTROL
+    VK_DELETE,      IDM_EDIT_DELETE,    VIRTKEY
+    "R",            IDM_EDIT_ROTATE,    VIRTKEY
+    "F",            IDM_EDIT_FLIP,      VIRTKEY
+    VK_SPACE,       IDM_SIM_RUN,        VIRTKEY
+    VK_ESCAPE,      IDM_SIM_RESET,      VIRTKEY
+    "H",            IDM_VIEW_VALUES,    VIRTKEY
+END

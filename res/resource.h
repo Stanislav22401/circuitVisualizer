@@ -1,0 +1,52 @@
+/*
+ * res/resource.h — идентификаторы ресурсов и команд меню.
+ * Подключается и C-кодом (через app.h), и ресурсным компилятором (app.rc).
+ */
+#ifndef RESOURCE_H
+#define RESOURCE_H
+
+/* ------------------------------------------------------------------ */
+/* Ресурсы                                                             */
+/* ------------------------------------------------------------------ */
+
+#define IDR_MAINMENU        100
+#define IDR_MAINACCEL       101
+#define IDI_APPICON         102
+
+/* ------------------------------------------------------------------ */
+/* Команды меню                                                        */
+/* ------------------------------------------------------------------ */
+
+#define IDM_FILE_NEW        2001
+#define IDM_FILE_OPEN       2002
+#define IDM_FILE_SAVE       2003
+#define IDM_FILE_SAVEAS     2004
+#define IDM_FILE_EXIT       2005
+
+#define IDM_EDIT_UNDO       2101
+#define IDM_EDIT_REDO       2102
+#define IDM_EDIT_CUT        2103
+#define IDM_EDIT_COPY       2104
+#define IDM_EDIT_PASTE      2105
+#define IDM_EDIT_DELETE     2106
+#define IDM_EDIT_SELECTALL  2107
+#define IDM_EDIT_ROTATE     2108
+#define IDM_EDIT_FLIP       2109
+
+#define IDM_SIM_RUN         2201
+#define IDM_SIM_RESET       2202
+#define IDM_SIM_STEP        2203
+#define IDM_SIM_SPEEDUP     2204
+#define IDM_SIM_SPEEDDOWN   2205
+
+#define IDM_VIEW_GRID       2301
+#define IDM_VIEW_VALUES     2302
+#define IDM_VIEW_CURRENTS   2303
+#define IDM_VIEW_ZOOMIN     2304
+#define IDM_VIEW_ZOOMOUT    2305
+#define IDM_VIEW_SCOPE      2306
+
+#define IDM_HELP_ABOUT      2401
+#define IDM_HELP_SHORTCUTS  2402
+
+#endif /* RESOURCE_H */
