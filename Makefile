@@ -32,6 +32,7 @@ LDFLAGS  := -mwindows -municode
 LDLIBS   := -lgdi32 -lcomdlg32 -lcomctl32 -luser32 -lkernel32 -lole32
 
 .PHONY: all clean run test
+GFXTESTBIN := build/test_gfx
 
 all: $(TARGET)
 
@@ -48,7 +49,7 @@ $(RES): res/app.rc res/app.ico res/resource.h
 	$(WINDRES) -I res -O coff $< -o $@
 
 clean:
-	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN)
+	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN) $(GFXTESTBIN)
 	@echo "==> Очищено."
 
 run: $(TARGET)
@@ -61,13 +62,21 @@ TESTCC  := cc
 TESTBIN := build/test_core
 
 CORE_SRCS := src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
+             src/core/gfx.c src/render/scene.c \
              $(wildcard src/core/elements/*.c)
 
-test: $(TESTBIN)
+test: $(TESTBIN) $(GFXTESTBIN)
 	@echo "==> Запуск тестов ядра..."
 	@./$(TESTBIN)
+	@echo "==> Запуск тестов графики..."
+	@./$(GFXTESTBIN)
 
 $(TESTBIN): $(CORE_SRCS) tests/test_core.c
 	@mkdir -p $(dir $@)
-	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc \
+	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc -Isrc/render \
 	    $(CORE_SRCS) tests/test_core.c -o $@ -lm
+
+$(GFXTESTBIN): $(CORE_SRCS) tests/test_gfx.c
+	@mkdir -p $(dir $@)
+	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc -Isrc/render \
+	    $(CORE_SRCS) tests/test_gfx.c -o $@ -lm
