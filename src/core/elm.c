@@ -72,6 +72,8 @@ void elm_calc_leads(CircuitElm *e, int len)
 
 Point elm_get_post(CircuitElm *e, int n)
 {
+    if (e->getPost)
+        return e->getPost(e, n);
     if (n == 0)
         return e->point1;
     return e->point2;

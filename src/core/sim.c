@@ -311,6 +311,19 @@ int analyze_circuit(CircuitSim *sim)
         node_add_link(sim, node, ce, ownerNum[i]);
     }
 
+    /* Внутренние узлы компонентов (напр. диод с последовательным
+     * сопротивлением, транзистор). Нумеруются после выводов. */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        int inodes = ce->getInternalNodeCount ? ce->getInternalNodeCount(ce) : 0;
+        int pc = ce_post_count(ce);
+        for (j = 0; j < inodes; j++) {
+            int node = alloc_node(sim, 1);
+            ce->nodes[pc + j] = node;
+            node_add_link(sim, node, ce, pc + j);
+        }
+    }
+
     free(parent);
     free(px);
     free(py);
@@ -365,6 +378,15 @@ void stamp_right_side(CircuitSim *sim, int i, double x)
 {
     if (i > 0)
         sim->rightSide[i - 1] += x;
+}
+
+void stamp_non_linear(CircuitSim *sim, int i)
+{
+    (void)sim;
+    (void)i;
+    /* В MVP матрица не упрощается, поэтому отдельная пометка нелинейных
+     * строк не требуется: для нелинейной схемы матрица целиком
+     * пересобирается и разлагается на каждой итерации. */
 }
 
 void stamp_resistor(CircuitSim *sim, int n1, int n2, double r)
@@ -560,7 +582,10 @@ static void apply_solved_right_side(CircuitSim *sim, double *rs)
             int ji = j - (sim->nodeCount - 1);
             if (ji < sim->voltageSourceCount && sim->voltageSources[ji]) {
                 CircuitElm *vs = sim->voltageSources[ji];
-                vs->current = res;
+                if (vs->setCurrent)
+                    vs->setCurrent(vs, ji, res);
+                else
+                    vs->current = res;
             }
         }
     }
@@ -578,11 +603,21 @@ int run_circuit(CircuitSim *sim)
     if (sim->matrixSize <= 0 || sim->elmCount == 0)
         return 0;
 
-    int subiterCount = 5000;
+    int subiterCount = (sim->adjustTimeStep && sim->timeStep / 2 > sim->minTimeStep)
+                       ? 100 : 5000;
     int subiter;
+
+    /* startIteration вызывается один раз на шаг времени, до итераций Ньютона
+     * (реактивные элементы вычисляют здесь источник компаньон-модели). */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->startIteration)
+            ce->startIteration(ce, sim);
+    }
 
     for (subiter = 0; subiter < subiterCount; subiter++) {
         sim->converged = 1;
+        sim->subIterations = subiter;
 
         /* Восстанавливаем правую часть; для нелинейной схемы — и матрицу. */
         memcpy(sim->rightSide, sim->origRightSide,
@@ -598,6 +633,9 @@ int run_circuit(CircuitSim *sim)
             if (ce->doStep)
                 ce->doStep(ce, sim);
         }
+
+        if (sim->stopFlag)
+            return -1;
 
         if (sim->circuitNonLinear) {
             if (sim->converged && subiter > 0)
@@ -617,6 +655,11 @@ int run_circuit(CircuitSim *sim)
     }
 
     if (subiter == subiterCount) {
+        /* Не сошлось: при адаптивном шаге уменьшаем его и повторяем. */
+        if (sim->adjustTimeStep && sim->timeStep / 2 > sim->minTimeStep) {
+            sim->timeStep /= 2;
+            return run_circuit(sim);
+        }
         sim->stopFlag = 1;
         sim->stopMessage = "Convergence failed!";
         return -1;
@@ -627,6 +670,14 @@ int run_circuit(CircuitSim *sim)
     /* Запоминаем напряжения узлов для возможного перезапуска. */
     for (i = 0; i < sim->nodeCount; i++)
         sim->lastNodeVoltages[i] = sim->nodeVoltages[i];
+
+    /* stepFinished вызывается после сходимости: реактивные элементы
+     * фиксируют состояние (напр. напряжение на конденсаторе). */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->stepFinished)
+            ce->stepFinished(ce, sim);
+    }
 
     /* Пересчёт токов элементов. */
     for (i = 0; i < sim->elmCount; i++) {

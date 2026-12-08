@@ -67,6 +67,7 @@ struct CircuitElm {
 
     double *params;                 /* параметры компонента (номинал и т.п.) */
     int paramCount;
+    void *state;                    /* состояние компонента (реактивные элементы) */
 
     /* Ограничивающий прямоугольник (заполняет setPoints). */
     int bbox[4];                    /* x1, y1, x2, y2 */
@@ -75,13 +76,18 @@ struct CircuitElm {
     void (*setPoints)(CircuitElm *e);
     void (*stamp)(CircuitElm *e, CircuitSim *sim);
     void (*doStep)(CircuitElm *e, CircuitSim *sim);
+    void (*startIteration)(CircuitElm *e, CircuitSim *sim);
+    void (*stepFinished)(CircuitElm *e, CircuitSim *sim);
     void (*calculateCurrent)(CircuitElm *e);
     void (*reset)(CircuitElm *e);
     int  (*getPostCount)(CircuitElm *e);
+    Point (*getPost)(CircuitElm *e, int n);
+    int  (*getInternalNodeCount)(CircuitElm *e);
     int  (*getVoltageSourceCount)(CircuitElm *e);
     int  (*nonLinear)(CircuitElm *e);
     void (*setVoltageSource)(CircuitElm *e, int n, int vs);
     void (*setNodeVoltage)(CircuitElm *e, int n, double v);
+    void (*setCurrent)(CircuitElm *e, int vn, double c);
     void (*dump)(CircuitElm *e, char *buf, size_t n);
     void (*destroy)(CircuitElm *e);
 };

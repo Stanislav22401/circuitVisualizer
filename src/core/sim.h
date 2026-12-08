@@ -59,6 +59,9 @@ typedef struct CircuitSim {
     double      maxTimeStep;
     double      minTimeStep;
     int         converged;
+    int         subIterations;  /* номер итерации Ньютона на текущем шаге */
+    int         adjustTimeStep; /* адаптивный шаг (этап 4) */
+    int         dcAnalysisFlag; /* расчёт рабочей точки по постоянному току */
 
     int         nodeMapCount;   /* заполняется analyze_circuit */
 
@@ -100,6 +103,7 @@ int  run_circuit(CircuitSim *sim);
 
 void stamp_matrix(CircuitSim *sim, int i, int j, double x);
 void stamp_right_side(CircuitSim *sim, int i, double x);
+void stamp_non_linear(CircuitSim *sim, int i);
 void stamp_resistor(CircuitSim *sim, int n1, int n2, double r);
 void stamp_conductance(CircuitSim *sim, int n1, int n2, double r0);
 void stamp_voltage_source(CircuitSim *sim, int n1, int n2, int vs, double v);
