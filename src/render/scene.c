@@ -30,8 +30,35 @@ void scene_draw_elm(Gfx *g, CircuitElm *e, const SceneView *view)
         e->draw(e, g);
 }
 
+/* Нарисовать подпись значения у элемента. */
+static void draw_value_label(Gfx *g, CircuitElm *e)
+{
+    char text[64];
+    elm_value_text(e, text, sizeof(text));
+    if (text[0] == '\0')
+        return;
+
+    /* Позиция — над серединой элемента. */
+    int mx = (e->point1.x + e->point2.x) / 2;
+    int my = (e->point1.y + e->point2.y) / 2;
+
+    g->setColor(g, GFX_BLACK);
+    g->setFont(g, 11, 0);
+    int w = g->textWidth(g, text);
+    /* Фон под текстом. */
+    g->setColor(g, GFX_WHITE);
+    g->fillRect(g, mx - w / 2 - 2, my - 18, w + 4, 14);
+    g->setColor(g, GFX_BLACK);
+    g->drawString(g, text, mx - w / 2, my - 8);
+}
+
 void scene_draw_circuit(Gfx *g, CircuitSim *sim, const SceneView *view)
 {
     for (int i = 0; i < sim->elmCount; i++)
         scene_draw_elm(g, sim->elms[i], view);
+
+    if (view->showValues) {
+        for (int i = 0; i < sim->elmCount; i++)
+            draw_value_label(g, sim->elms[i]);
+    }
 }
