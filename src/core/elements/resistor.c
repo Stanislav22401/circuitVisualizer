@@ -21,11 +21,6 @@ static void resistor_stamp(CircuitElm *e, CircuitSim *sim)
     stamp_resistor(sim, e->nodes[0], e->nodes[1], e->params[0]);
 }
 
-static void resistor_do_step(CircuitElm *e, CircuitSim *sim)
-{
-    stamp_resistor(sim, e->nodes[0], e->nodes[1], e->params[0]);
-}
-
 static void resistor_calc_current(CircuitElm *e)
 {
     e->current = (e->volts[0] - e->volts[1]) / e->params[0];
@@ -61,7 +56,6 @@ CircuitElm *resistor_create(int x, int y, int x2, int y2, double r)
 
     e->setPoints = resistor_set_points;
     e->stamp = resistor_stamp;
-    e->doStep = resistor_do_step;
     e->calculateCurrent = resistor_calc_current;
     e->getPostCount = elm_default_post_count;
     e->setNodeVoltage = elm_default_set_node_voltage;
