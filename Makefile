@@ -65,8 +65,12 @@ test: $(TESTBIN)
 	@./$(TESTBIN)
 
 $(TESTBIN): src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
-            src/core/elements/resistor.c tests/test_core.c
+            src/core/elements/resistor.c src/core/elements/wire.c \
+            src/core/elements/ground.c src/core/elements/voltage.c \
+            tests/test_core.c
 	@mkdir -p $(dir $@)
-	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core \
+	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc \
 	    src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
-	    src/core/elements/resistor.c tests/test_core.c -o $@ -lm
+	    src/core/elements/resistor.c src/core/elements/wire.c \
+	    src/core/elements/ground.c src/core/elements/voltage.c \
+	    tests/test_core.c -o $@ -lm

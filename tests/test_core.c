@@ -13,6 +13,7 @@
 #include <math.h>
 
 #include "sim.h"
+#include "elements/elements.h"
 
 static int g_failures = 0;
 
@@ -325,6 +326,92 @@ static void test_rotate_flip(void)
     elm_destroy(e);
 }
 
+/* ------------------------------------------------------------------ */
+/* Тесты компонентов палитры (через фабрику)                           */
+/* ------------------------------------------------------------------ */
+
+/* Провод объединяет два узла: схема с проводом должна считать так же,
+ * как эквивалентная схема без него. */
+static void test_wire_merges_nodes(void)
+{
+    printf("Схема: провод объединяет узлы\n");
+
+    /* Источник 5В (по умолчанию) между землёй (10,30) и узлом (10,10).
+     * R=1к от (30,10) к земле. Провод соединяет (10,10) и (30,10).
+     * Ожидаем ток 5В/1к = 5 мА. */
+    CircuitSim *sim = sim_create();
+    sim_add_elm(sim, ground_create(10, 30, 10, 30));
+    CircuitElm *v = voltage_dc_create(10, 30, 10, 10); /* post1=(10,10) */
+    sim_add_elm(sim, v);
+    CircuitElm *w = wire_create(10, 10, 30, 10);
+    sim_add_elm(sim, w);
+    CircuitElm *r = elm_create(ELM_RESISTOR, 30, 10, 10, 30);
+    sim_add_elm(sim, r);
+
+    analyze_circuit(sim);
+    check_true("stamp_circuit успех", stamp_circuit(sim) == 0);
+    check_true("run_circuit успех", run_circuit(sim) == 0);
+
+    /* Провод объединил (10,10) и (30,10): вывод провода 0 совпадает с
+     * положительным выводом источника (post1), вывод 1 — с выводом R. */
+    check_true("узел провода 0 == узел источника 1",
+               w->nodes[0] == v->nodes[1]);
+    check_true("узел провода 1 == узел резистора 0",
+               w->nodes[1] == r->nodes[0]);
+    check_true("провод не добавил отдельный узел", sim->nodeCount == 2);
+    check("ток через R", r->current, 0.005, 1e-9);
+
+    sim_destroy(sim);
+}
+
+/* Источник синуса: значение меняется во времени. */
+static void test_sine_source(void)
+{
+    printf("Компонент: синусоидальный источник\n");
+
+    CircuitSim *sim = sim_create();
+    CircuitElm *v = elm_create(ELM_VOLTAGE_SINE, 10, 10, 10, 30);
+    check_true("тип = ELM_VOLTAGE_SINE", v->type == ELM_VOLTAGE_SINE);
+    check_true("getVoltageSourceCount == 1", v->getVoltageSourceCount(v) == 1);
+    check_true("нелинейность = нет", v->nonLinear == NULL);
+
+    elm_destroy(v);
+    sim_destroy(sim);
+
+    /* Реальная схема: синус 5В/40Гц + резистор 1к на землю.
+     * В t=0 напряжение источника = 0, значит ток ~0. */
+    CircuitSim *sim2 = sim_create();
+    sim_add_elm(sim2, ground_create(10, 30, 10, 30));
+    sim_add_elm(sim2, voltage_sine_create(10, 30, 10, 10)); /* + на (10,10) */
+    CircuitElm *r = elm_create(ELM_RESISTOR, 10, 10, 10, 30);
+    sim_add_elm(sim2, r);
+
+    analyze_circuit(sim2);
+    check_true("stamp_circuit успех", stamp_circuit(sim2) == 0);
+    check_true("run_circuit успех", run_circuit(sim2) == 0);
+    /* При t=0 синус равен 0 (фаза 0). */
+    check("ток при t=0", r->current, 0.0, 1e-9);
+    /* Узел 1 должен быть ~0В. */
+    check("напряжение узла 1 при t=0", sim_node_voltage(sim2, 1), 0.0, 1e-9);
+
+    sim_destroy(sim2);
+}
+
+/* Все компоненты палитры создаются фабрикой. */
+static void test_palette_creation(void)
+{
+    printf("Фабрика: все компоненты этапа 3\n");
+    int types[] = { ELM_RESISTOR, ELM_WIRE, ELM_GROUND,
+                    ELM_VOLTAGE_DC, ELM_VOLTAGE_SINE };
+    for (unsigned i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        CircuitElm *e = elm_create(types[i], 16, 16, 48, 16);
+        char name[64];
+        snprintf(name, sizeof(name), "создан тип %d", types[i]);
+        check_true(name, e != NULL);
+        elm_destroy(e);
+    }
+}
+
 int main(void)
 {
     printf("=== Тесты численного ядра CircuitVisualizer ===\n\n");
@@ -339,6 +426,12 @@ int main(void)
     test_factory();
     printf("\n");
     test_rotate_flip();
+    printf("\n");
+    test_wire_merges_nodes();
+    printf("\n");
+    test_sine_source();
+    printf("\n");
+    test_palette_creation();
     printf("\n");
 
     if (g_failures == 0) {
