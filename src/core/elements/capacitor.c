@@ -58,6 +58,8 @@ static void cap_draw(CircuitElm *e, Gfx *g)
     g->setColor(g, elm_voltage_color(e->volts[1]));
     gfx_draw_thick_line(g, cx, cy, dx, dy);
 
+    elm_draw_dots(g, e->point1, e->lead1, e->curcount);
+    elm_draw_dots(g, e->lead2, e->point2, -e->curcount);
     elm_draw_posts(e, g);
 }
 

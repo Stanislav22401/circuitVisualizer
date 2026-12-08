@@ -18,7 +18,8 @@ static void resistor_set_points(CircuitElm *e)
 
 static void resistor_draw(CircuitElm *e, Gfx *g)
 {
-    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    g->setColor(g, e->selected ? GFX_SELECT
+                                : elm_body_color(g, e->volts[0], e->current));
     elm_draw_leads(e, g);
 
     /* Зигзаг между усами. */
@@ -43,6 +44,10 @@ static void resistor_draw(CircuitElm *e, Gfx *g)
     g->setLineWidth(g, 3.0);
     g->drawPolyline(g, xs, ys, n);
     g->setLineWidth(g, 1.0);
+
+    /* Анимация тока. */
+    elm_draw_dots(g, e->point1, e->lead1, e->curcount);
+    elm_draw_dots(g, e->lead2, e->point2, -e->curcount);
 
     elm_draw_posts(e, g);
 }

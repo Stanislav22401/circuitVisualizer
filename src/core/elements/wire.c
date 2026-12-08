@@ -18,8 +18,10 @@ static void wire_set_points(CircuitElm *e)
 
 static void wire_draw(CircuitElm *e, Gfx *g)
 {
-    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    g->setColor(g, e->selected ? GFX_SELECT
+                                : elm_body_color(g, e->volts[0], e->current));
     gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->point2.x, e->point2.y);
+    elm_draw_dots(g, e->point1, e->point2, e->curcount);
     elm_draw_posts(e, g);
 }
 
