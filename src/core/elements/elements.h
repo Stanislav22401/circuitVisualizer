@@ -24,4 +24,23 @@ CircuitElm *voltage_dc_create(int x, int y, int x2, int y2);
 /* Источник синусоидального напряжения. */
 CircuitElm *voltage_sine_create(int x, int y, int x2, int y2);
 
+/* Конденсатор ёмкостью c (Ф). */
+CircuitElm *capacitor_create(int x, int y, int x2, int y2, double c);
+
+/* Катушка индуктивности L (Гн). */
+CircuitElm *inductor_create(int x, int y, int x2, int y2, double l);
+
+/* Выключатель SPST; open != 0 — разомкнут. */
+CircuitElm *switch_create(int x, int y, int x2, int y2, int open);
+
+/* Переключить состояние выключателя. */
+void elm_switch_toggle(CircuitElm *e);
+int  elm_switch_is_closed(CircuitElm *e);
+
+/* Диод (нелинейный). */
+CircuitElm *diode_create(int x, int y, int x2, int y2);
+
+/* Биполярный транзистор; pnp != 0 — PNP, иначе NPN (нелинейный). */
+CircuitElm *transistor_create(int x, int y, int x2, int y2, int pnp);
+
 #endif /* CV_ELEMENTS_H */
