@@ -6,9 +6,6 @@
  * каждый конкретный компонент заполняет поля-указатели своими реализациями.
  *
  * Заголовок НЕ зависит от Win32 и может тестироваться автономно.
- *
- * Примечание: на этапе 1 здесь определён только интерфейс, необходимый
- * численному ядру. Фабрика, геометрия и общие помощники появятся на этапе 2.
  */
 #ifndef CV_ELM_H
 #define CV_ELM_H
@@ -32,6 +29,11 @@ typedef enum ElmType {
     ELM_TRANSISTOR
 } ElmType;
 
+/* Точка в целочисленных координатах схемы. */
+typedef struct Point {
+    int x, y;
+} Point;
+
 typedef struct CircuitElm CircuitElm;
 typedef struct CircuitSim  CircuitSim;
 
@@ -43,32 +45,103 @@ typedef struct CircuitSim  CircuitSim;
  */
 struct CircuitElm {
     int type;                       /* тип компонента (ElmType) */
-    int x, y;                       /* позиция в единицах сетки */
-    int flags;                      /* поворот, отражение, выделение */
+
+    /* Геометрия: элемент задаётся двумя точками (x,y) и (x2,y2). */
+    int x, y, x2, y2;
+    int flags;                      /* поворот, отражение */
+    int selected;                   /* выделен пользователем */
+    int noDiagonal;                 /* только горизонталь/вертикаль */
+
+    int dx, dy, dsign;              /* разности и знак */
+    double dn;                      /* длина элемента */
+    double dpx1, dpy1;              /* единичная нормаль */
+
+    Point point1, point2;           /* концы элемента */
+    Point lead1, lead2;             /* концы «усов» (для 2-выводных) */
 
     int nodes[ELM_MAX_POSTS];       /* индекс узла для каждого вывода; -1 — не назначен */
     int voltSource;                 /* индекс источника напряжения в MNA; -1 — нет */
     double volts[ELM_MAX_POSTS];    /* потенциалы выводов */
     double current;                 /* ток через элемент */
+    double curcount;                /* накопленный ток (для анимации) */
 
     double *params;                 /* параметры компонента (номинал и т.п.) */
     int paramCount;
 
-    /* Координаты выводов (в единицах сетки). */
-    int postX[ELM_MAX_POSTS];
-    int postY[ELM_MAX_POSTS];
-    int postCount;
+    /* Ограничивающий прямоугольник (заполняет setPoints). */
+    int bbox[4];                    /* x1, y1, x2, y2 */
 
     /* ---- таблица виртуальных функций ---- */
+    void (*setPoints)(CircuitElm *e);
     void (*stamp)(CircuitElm *e, CircuitSim *sim);
     void (*doStep)(CircuitElm *e, CircuitSim *sim);
     void (*calculateCurrent)(CircuitElm *e);
-    void (*setPoints)(CircuitElm *e);
+    void (*reset)(CircuitElm *e);
+    int  (*getPostCount)(CircuitElm *e);
     int  (*getVoltageSourceCount)(CircuitElm *e);
     int  (*nonLinear)(CircuitElm *e);
     void (*setVoltageSource)(CircuitElm *e, int n, int vs);
     void (*setNodeVoltage)(CircuitElm *e, int n, double v);
+    void (*dump)(CircuitElm *e, char *buf, size_t n);
     void (*destroy)(CircuitElm *e);
 };
+
+/* ------------------------------------------------------------------ */
+/* Фабрика и жизненный цикл                                            */
+/* ------------------------------------------------------------------ */
+
+/* Создать элемент заданного типа между точками (x,y) и (x2,y2).
+ * Для одноклементных (земля) достаточно первой точки.
+ * Возвращает NULL для неизвестного типа. */
+CircuitElm *elm_create(int type, int x, int y, int x2, int y2);
+
+/* Уничтожить элемент (вызывает vtable->destroy, если задана). */
+void elm_destroy(CircuitElm *e);
+
+/* ------------------------------------------------------------------ */
+/* Общие помощники (реализации по умолчанию)                           */
+/* ------------------------------------------------------------------ */
+
+/* Базовая геометрия: заполнить point1/point2, dn, dsign, bbox. */
+void elm_base_set_points(CircuitElm *e);
+
+/* Рассчитать «усы» для 2-выводного элемента длины len. */
+void elm_calc_leads(CircuitElm *e, int len);
+
+/* Линейная интерполяция точки между a и b (доля f). */
+void elm_interp_point(Point a, Point b, Point *c, double f);
+
+/* Линейная интерполяция с перпендикулярным смещением g. */
+void elm_interp_point_g(Point a, Point b, Point *c, double f, double g);
+
+/* Установить ограничивающий прямоугольник от point1/point2 с запасом hs. */
+void elm_set_bbox(CircuitElm *e, int hs);
+
+/* Позиция n-го вывода. По умолчанию: 0 -> point1, 1 -> point2. */
+Point elm_get_post(CircuitElm *e, int n);
+
+/* Число выводов по умолчанию (2). */
+int elm_default_post_count(CircuitElm *e);
+
+/* Реализация setNodeVoltage по умолчанию: сохранить и пересчитать ток. */
+void elm_default_set_node_voltage(CircuitElm *e, int n, double v);
+
+/* Попадает ли точка (px,py) в ограничивающий прямоугольник элемента. */
+int elm_contains(CircuitElm *e, int px, int py);
+
+/* Повернуть элемент на 90° вокруг первой точки (вращает вторую точку). */
+void elm_rotate(CircuitElm *e);
+
+/* Поменять местами выводы (отражение). */
+void elm_flip(CircuitElm *e);
+
+/* Сбросить напряжения и ток. */
+void elm_reset(CircuitElm *e);
+
+/* Строка с типом и координатами (для отладки/тестов). */
+void elm_dump(CircuitElm *e, char *buf, size_t n);
+
+/* Утилиты. */
+int  elm_sign(int x);
 
 #endif /* CV_ELM_H */
