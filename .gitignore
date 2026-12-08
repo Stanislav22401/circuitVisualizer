@@ -1,0 +1,37 @@
+# Build artifacts
+*.o
+*.obj
+*.exe
+*.dll
+*.res
+*.a
+*.lib
+
+# Build directories
+/build/
+/out/
+/bin/
+/obj/
+
+# Editor and IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Debug / profiling
+*.pdb
+*.ilk
+*.map
+*.gcda
+*.gcno
+*.gcov
+
+# Wine
+*.reg
