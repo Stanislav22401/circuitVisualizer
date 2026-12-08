@@ -151,3 +151,62 @@ void elm_destroy(CircuitElm *e)
         free(e);
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Общие помощники отрисовки                                           */
+/* ------------------------------------------------------------------ */
+
+int elm_distance(Point a, Point b)
+{
+    int dx = a.x - b.x;
+    int dy = a.y - b.y;
+    double d = sqrt((double)(dx * dx + dy * dy));
+    return (int)(d + 0.5);
+}
+
+GfxColor elm_voltage_color(double v)
+{
+    /* Диапазон отображения ±5 В, как voltageRange в оригинале. */
+    const double range = 5.0;
+    double t = v / range;
+    if (t > 1.0) t = 1.0;
+    if (t < -1.0) t = -1.0;
+
+    int r, g, b;
+    if (t >= 0) {
+        /* серый -> зелёный */
+        r = (int)(128 * (1 - t));
+        g = (int)(128 + 127 * t);
+        b = (int)(128 * (1 - t));
+    } else {
+        /* серый -> красный */
+        double a = -t;
+        r = (int)(128 + 127 * a);
+        g = (int)(128 * (1 - a));
+        b = (int)(128 * (1 - a));
+    }
+    return (GfxColor)((r << 16) | (g << 8) | b);
+}
+
+void elm_draw_leads(CircuitElm *e, Gfx *g)
+{
+    g->setColor(g, elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->lead1.x, e->lead1.y);
+    g->setColor(g, elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->point2.x, e->point2.y);
+}
+
+void elm_draw_post(Gfx *g, int x, int y)
+{
+    g->setColor(g, GFX_RED);
+    g->fillOval(g, x - 3, y - 3, 7, 7);
+}
+
+void elm_draw_posts(CircuitElm *e, Gfx *g)
+{
+    int n = e->getPostCount ? e->getPostCount(e) : 2;
+    for (int i = 0; i < n && i < ELM_MAX_POSTS; i++) {
+        Point p = elm_get_post(e, i);
+        elm_draw_post(g, p.x, p.y);
+    }
+}

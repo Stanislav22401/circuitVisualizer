@@ -12,6 +12,8 @@
 
 #include <stdio.h>
 
+#include "gfx.h"
+
 /* Максимальное число выводов у компонента (транзистор — 3, с запасом 4). */
 #define ELM_MAX_POSTS 4
 
@@ -74,6 +76,7 @@ struct CircuitElm {
 
     /* ---- таблица виртуальных функций ---- */
     void (*setPoints)(CircuitElm *e);
+    void (*draw)(CircuitElm *e, Gfx *g);
     void (*stamp)(CircuitElm *e, CircuitSim *sim);
     void (*doStep)(CircuitElm *e, CircuitSim *sim);
     void (*startIteration)(CircuitElm *e, CircuitSim *sim);
@@ -147,7 +150,24 @@ void elm_reset(CircuitElm *e);
 /* Строка с типом и координатами (для отладки/тестов). */
 void elm_dump(CircuitElm *e, char *buf, size_t n);
 
+/* ------------------------------------------------------------------ */
+/* Общие помощники отрисовки (реализованы в elm.c)                     */
+/* ------------------------------------------------------------------ */
+
+/* Нарисовать «усы» двухвыводного элемента (lead1..point1, lead2..point2). */
+void elm_draw_leads(CircuitElm *e, Gfx *g);
+
+/* Нарисовать выводы (точки подключения). */
+void elm_draw_posts(CircuitElm *e, Gfx *g);
+
+/* Нарисовать узел (точка соединения) в координатах (x,y). */
+void elm_draw_post(Gfx *g, int x, int y);
+
+/* Цвет по напряжению: градиент серый -> зелёный (положит.) / красный (отриц.). */
+GfxColor elm_voltage_color(double v);
+
 /* Утилиты. */
 int  elm_sign(int x);
+int  elm_distance(Point a, Point b);
 
 #endif /* CV_ELM_H */
