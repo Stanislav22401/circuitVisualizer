@@ -1,0 +1,316 @@
+/*
+ * core/editor.c — реализация состояния редактора схемы.
+ */
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "editor.h"
+#include "serialize.h"
+
+/* Максимальный размер сериализованной схемы. */
+#define SNAP_MAX (1024 * 256)
+
+Editor *editor_create(CircuitSim *sim)
+{
+    Editor *ed = (Editor *)calloc(1, sizeof(Editor));
+    ed->sim = sim;
+    ed->scale = 1.0;
+    ed->pendingType = 0;
+    return ed;
+}
+
+void editor_destroy(Editor *ed)
+{
+    if (!ed)
+        return;
+    for (int i = 0; i < ed->undoTop; i++)
+        free(ed->undo[i]);
+    for (int i = 0; i < ed->redoTop; i++)
+        free(ed->redo[i]);
+    free(ed->selection);
+    free(ed);
+}
+
+/* ------------------------------------------------------------------ */
+/* Выделение                                                           */
+/* ------------------------------------------------------------------ */
+
+void editor_clear_selection(Editor *ed)
+{
+    ed->selCount = 0;
+}
+
+int editor_is_selected(Editor *ed, int index)
+{
+    for (int i = 0; i < ed->selCount; i++)
+        if (ed->selection[i] == index)
+            return 1;
+    return 0;
+}
+
+void editor_select(Editor *ed, int index, int add)
+{
+    if (!add)
+        ed->selCount = 0;
+    if (index < 0)
+        return;
+    if (editor_is_selected(ed, index))
+        return;
+    if (ed->selCount >= ed->selCap) {
+        ed->selCap = ed->selCap ? ed->selCap * 2 : 8;
+        ed->selection = (int *)realloc(ed->selection,
+                                       (size_t)ed->selCap * sizeof(int));
+    }
+    ed->selection[ed->selCount++] = index;
+}
+
+void editor_select_all(Editor *ed)
+{
+    ed->selCount = 0;
+    for (int i = 0; i < ed->sim->elmCount; i++)
+        editor_select(ed, i, 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* История                                                             */
+/* ------------------------------------------------------------------ */
+
+static char *snapshot(CircuitSim *sim)
+{
+    char *buf = (char *)malloc(SNAP_MAX);
+    if (!buf)
+        return NULL;
+    sim_serialize(sim, buf, SNAP_MAX);
+    return buf;
+}
+
+void editor_push_undo(Editor *ed)
+{
+    char *snap = snapshot(ed->sim);
+    if (!snap)
+        return;
+
+    /* Освобождаем самый старый снимок, если стек полон. */
+    if (ed->undoTop == EDITOR_UNDO_DEPTH) {
+        free(ed->undo[0]);
+        for (int i = 0; i < EDITOR_UNDO_DEPTH - 1; i++)
+            ed->undo[i] = ed->undo[i + 1];
+        ed->undoTop--;
+    }
+    ed->undo[ed->undoTop++] = snap;
+
+    /* Новое действие обнуляет стек повторов. */
+    for (int i = 0; i < ed->redoTop; i++)
+        free(ed->redo[i]);
+    ed->redoTop = 0;
+}
+
+int editor_undo(Editor *ed)
+{
+    if (ed->undoTop == 0)
+        return 0;
+
+    /* Текущее состояние -> в стек повторов. */
+    char *cur = snapshot(ed->sim);
+    if (ed->redoTop < EDITOR_UNDO_DEPTH)
+        ed->redo[ed->redoTop++] = cur;
+    else
+        free(cur);
+
+    char *snap = ed->undo[--ed->undoTop];
+    sim_deserialize(ed->sim, snap);
+    free(snap);
+    editor_clear_selection(ed);
+    ed->dirty = 1;
+    return 1;
+}
+
+int editor_redo(Editor *ed)
+{
+    if (ed->redoTop == 0)
+        return 0;
+
+    char *cur = snapshot(ed->sim);
+    if (ed->undoTop < EDITOR_UNDO_DEPTH)
+        ed->undo[ed->undoTop++] = cur;
+    else
+        free(cur);
+
+    char *snap = ed->redo[--ed->redoTop];
+    sim_deserialize(ed->sim, snap);
+    free(snap);
+    editor_clear_selection(ed);
+    ed->dirty = 1;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Операции редактирования                                             */
+/* ------------------------------------------------------------------ */
+
+void editor_begin_add(Editor *ed, int type)
+{
+    ed->pendingType = type;
+}
+
+void editor_commit_add(Editor *ed, int x, int y)
+{
+    if (ed->pendingType == 0)
+        return;
+    editor_push_undo(ed);
+    CircuitElm *e = elm_create(ed->pendingType, x, y, x, y);
+    if (e) {
+        sim_add_elm(ed->sim, e);
+        editor_clear_selection(ed);
+        editor_select(ed, ed->sim->elmCount - 1, 0);
+        ed->dirty = 1;
+    }
+    ed->pendingType = 0;
+}
+
+void editor_delete_selection(Editor *ed)
+{
+    if (ed->selCount == 0)
+        return;
+    editor_push_undo(ed);
+
+    /* Удаляем с конца, чтобы индексы не смещались. */
+    for (int i = ed->selCount - 1; i >= 0; i--)
+        sim_remove_elm(ed->sim, ed->selection[i]);
+    editor_clear_selection(ed);
+    ed->dirty = 1;
+}
+
+void editor_move_selection(Editor *ed, int dx, int dy)
+{
+    for (int i = 0; i < ed->selCount; i++) {
+        CircuitElm *e = ed->sim->elms[ed->selection[i]];
+        e->x += dx; e->y += dy;
+        e->x2 += dx; e->y2 += dy;
+        if (e->setPoints)
+            e->setPoints(e);
+    }
+    if (ed->selCount)
+        ed->dirty = 1;
+}
+
+void editor_rotate_selection(Editor *ed)
+{
+    for (int i = 0; i < ed->selCount; i++) {
+        CircuitElm *e = ed->sim->elms[ed->selection[i]];
+        elm_rotate(e);
+    }
+    if (ed->selCount)
+        ed->dirty = 1;
+}
+
+void editor_flip_selection(Editor *ed)
+{
+    for (int i = 0; i < ed->selCount; i++) {
+        CircuitElm *e = ed->sim->elms[ed->selection[i]];
+        elm_flip(e);
+    }
+    if (ed->selCount)
+        ed->dirty = 1;
+}
+
+void editor_copy(Editor *ed)
+{
+    ed->clipLen = 0;
+    ed->clip[0] = '\0';
+    char line[256];
+    for (int i = 0; i < ed->selCount; i++) {
+        CircuitElm *e = ed->sim->elms[ed->selection[i]];
+        elm_dump(e, line, sizeof(line));
+        int need = (int)strlen(line) + 1;
+        if (ed->clipLen + need >= (int)sizeof(ed->clip))
+            break;
+        memcpy(ed->clip + ed->clipLen, line, (size_t)need);
+        ed->clipLen += need - 1;
+        ed->clip[ed->clipLen++] = '\n';
+        ed->clip[ed->clipLen] = '\0';
+    }
+}
+
+void editor_cut(Editor *ed)
+{
+    editor_copy(ed);
+    editor_delete_selection(ed);
+}
+
+void editor_paste(Editor *ed, int atX, int atY)
+{
+    if (ed->clipLen == 0)
+        return;
+
+    editor_push_undo(ed);
+
+    /* Определяем левый верхний угол вставки для смещения. */
+    int minX = 1 << 30, minY = 1 << 30;
+    char *p = ed->clip;
+    /* Первый проход: найти минимальные координаты. */
+    char work[EDITOR_CLIP_MAX * 64];
+    memcpy(work, ed->clip, (size_t)ed->clipLen + 1);
+
+    char *line = strtok(work, "\n");
+    while (line) {
+        CircuitElm *tmp = elm_from_dump(line);
+        if (tmp) {
+            if (tmp->x < minX) minX = tmp->x;
+            if (tmp->y < minY) minY = tmp->y;
+            elm_destroy(tmp);
+        }
+        line = strtok(NULL, "\n");
+    }
+    if (minX == (1 << 30)) { minX = 0; minY = 0; }
+
+    int offX = atX - minX;
+    int offY = atY - minY;
+
+    /* Второй проход: создать и сместить. */
+    memcpy(work, ed->clip, (size_t)ed->clipLen + 1);
+    line = strtok(work, "\n");
+    editor_clear_selection(ed);
+    while (line) {
+        CircuitElm *e = elm_from_dump(line);
+        if (e) {
+            e->x += offX; e->y += offY;
+            e->x2 += offX; e->y2 += offY;
+            if (e->setPoints)
+                e->setPoints(e);
+            sim_add_elm(ed->sim, e);
+            editor_select(ed, ed->sim->elmCount - 1, 1);
+        }
+        line = strtok(NULL, "\n");
+    }
+    ed->dirty = 1;
+    (void)p;
+}
+
+/* ------------------------------------------------------------------ */
+/* Вид                                                                 */
+/* ------------------------------------------------------------------ */
+
+void editor_zoom(Editor *ed, double factor, int cx, int cy)
+{
+    double old = ed->scale;
+    double ns = old * factor;
+    if (ns < 0.25) ns = 0.25;
+    if (ns > 4.0) ns = 4.0;
+    if (ns == old)
+        return;
+
+    /* Сохраняем точку под курсором: мир = (экран - origin)/scale. */
+    double wx = (cx - ed->originX) / old;
+    double wy = (cy - ed->originY) / old;
+    ed->scale = ns;
+    ed->originX = (int)(cx - wx * ns);
+    ed->originY = (int)(cy - wy * ns);
+}
+
+void editor_pan(Editor *ed, int dx, int dy)
+{
+    ed->originX += dx;
+    ed->originY += dy;
+}

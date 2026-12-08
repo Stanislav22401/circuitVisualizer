@@ -1,0 +1,106 @@
+/*
+ * core/editor.h — состояние редактора схемы (независимо от UI).
+ *
+ * Содержит: выделение, стек отмен/повторов, буфер копирования,
+ * зум/панорамирование и операции редактирования (добавить, удалить,
+ * переместить, повернуть, отразить). UI-слой (ui/) транслирует
+ * события мыши/клавиатуры в вызовы этих функций.
+ */
+#ifndef CV_EDITOR_H
+#define CV_EDITOR_H
+
+#include "sim.h"
+
+#define EDITOR_UNDO_DEPTH 50
+#define EDITOR_CLIP_MAX   256
+
+typedef struct Editor {
+    CircuitSim *sim;
+
+    /* Выделение: массив индексов элементов. */
+    int *selection;
+    int  selCount;
+    int  selCap;
+
+    /* Перетаскивание. */
+    int  dragging;
+    int  dragStartX, dragStartY;   /* точка захвата в мировых координатах */
+    int  dragLastX, dragLastY;
+
+    /* Добавление нового элемента (призрак под курсором). */
+    int  pendingType;              /* ElmType или 0 */
+    int  pendingX, pendingY;       /* первая точка */
+
+    /* Буфер копирования (текст). */
+    char clip[EDITOR_CLIP_MAX * 64];
+    int  clipLen;
+
+    /* Отмена/повтор: кольцевые буферы снимков. */
+    char *undo[EDITOR_UNDO_DEPTH];
+    int   undoTop;
+    char *redo[EDITOR_UNDO_DEPTH];
+    int   redoTop;
+
+    /* Вид. */
+    double scale;
+    int    originX, originY;
+
+    int    dirty;                  /* есть несохранённые изменения */
+} Editor;
+
+/* Жизненный цикл. */
+Editor *editor_create(CircuitSim *sim);
+void    editor_destroy(Editor *ed);
+
+/* ------------------------------------------------------------------ */
+/* Выделение                                                           */
+/* ------------------------------------------------------------------ */
+
+void editor_clear_selection(Editor *ed);
+void editor_select(Editor *ed, int index, int add);
+void editor_select_all(Editor *ed);
+int  editor_is_selected(Editor *ed, int index);
+
+/* ------------------------------------------------------------------ */
+/* История (отмена/повтор)                                             */
+/* ------------------------------------------------------------------ */
+
+/* Сохранить текущее состояние в стек отмены. Вызывать перед изменением. */
+void editor_push_undo(Editor *ed);
+int  editor_undo(Editor *ed);
+int  editor_redo(Editor *ed);
+
+/* ------------------------------------------------------------------ */
+/* Операции редактирования                                             */
+/* ------------------------------------------------------------------ */
+
+/* Начать добавление элемента заданного типа. */
+void editor_begin_add(Editor *ed, int type);
+/* Завершить добавление в точке (x,y) (призрак -> элемент). */
+void editor_commit_add(Editor *ed, int x, int y);
+
+/* Удалить выделенные. */
+void editor_delete_selection(Editor *ed);
+
+/* Переместить выделенные на (dx,dy) в мировых координатах. */
+void editor_move_selection(Editor *ed, int dx, int dy);
+
+/* Повернуть выделенные на 90° вокруг их опорной точки. */
+void editor_rotate_selection(Editor *ed);
+
+/* Отразить выделенные. */
+void editor_flip_selection(Editor *ed);
+
+/* Копировать/вырезать/вставить. */
+void editor_copy(Editor *ed);
+void editor_cut(Editor *ed);
+void editor_paste(Editor *ed, int atX, int atY);
+
+/* ------------------------------------------------------------------ */
+/* Вид                                                                 */
+/* ------------------------------------------------------------------ */
+
+void editor_zoom(Editor *ed, double factor, int cx, int cy);
+void editor_pan(Editor *ed, int dx, int dy);
+
+#endif /* CV_EDITOR_H */
