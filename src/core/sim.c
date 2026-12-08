@@ -156,6 +156,14 @@ static void node_add_link(CircuitSim *sim, int node, CircuitElm *elm, int num)
     cn->linksCount++;
 }
 
+/* Число выводов элемента (через vtable либо 2 по умолчанию). */
+static int ce_post_count(CircuitElm *e)
+{
+    if (e->getPostCount)
+        return e->getPostCount(e);
+    return 2;
+}
+
 /* Выделить новый узел, вернуть его индекс. */
 static int alloc_node(CircuitSim *sim, int internal)
 {
@@ -191,7 +199,7 @@ int analyze_circuit(CircuitSim *sim)
     /* Карта координат выводов. Размер — по числу выводов с запасом. */
     int mapCap = 1;
     for (i = 0; i < sim->elmCount; i++)
-        mapCap += sim->elms[i]->postCount;
+        mapCap += ce_post_count(sim->elms[i]);
     NodeMapEntry *map = (NodeMapEntry *)calloc((size_t)mapCap, sizeof(NodeMapEntry));
     int mapSize = 0;
 
@@ -203,9 +211,11 @@ int analyze_circuit(CircuitSim *sim)
         CircuitElm *ce = sim->elms[i];
         if (ce->type != ELM_GROUND)
             continue;
-        for (j = 0; j < ce->postCount; j++) {
-            map[mapSize].x = ce->postX[j];
-            map[mapSize].y = ce->postY[j];
+        int pc = ce_post_count(ce);
+        for (j = 0; j < pc; j++) {
+            Point p = elm_get_post(ce, j);
+            map[mapSize].x = p.x;
+            map[mapSize].y = p.y;
             map[mapSize].node = 0;
             mapSize++;
         }
@@ -216,9 +226,11 @@ int analyze_circuit(CircuitSim *sim)
         CircuitElm *ce = sim->elms[i];
         if (ce->type == ELM_GROUND)
             continue;
-        for (j = 0; j < ce->postCount; j++) {
-            int px = ce->postX[j];
-            int py = ce->postY[j];
+        int pc = ce_post_count(ce);
+        for (j = 0; j < pc; j++) {
+            Point p = elm_get_post(ce, j);
+            int px = p.x;
+            int py = p.y;
             int found = -1;
             for (int k = 0; k < mapSize; k++) {
                 if (map[k].x == px && map[k].y == py) {
@@ -242,7 +254,6 @@ int analyze_circuit(CircuitSim *sim)
             ce->nodes[j] = node;
             node_add_link(sim, node, ce, j);
         }
-        /* Внутренние узлы компонента (пока не используются в MVP). */
     }
     free(map);
 
@@ -380,13 +391,14 @@ static void connect_unconnected(CircuitSim *sim)
         changed = 0;
         for (int i = 0; i < sim->elmCount; i++) {
             CircuitElm *ce = sim->elms[i];
+            int pc = ce_post_count(ce);
             int any = 0;
-            for (int j = 0; j < ce->postCount; j++)
+            for (int j = 0; j < pc; j++)
                 if (ce->nodes[j] >= 0 && reach[ce->nodes[j]])
                     any = 1;
             if (!any)
                 continue;
-            for (int j = 0; j < ce->postCount; j++) {
+            for (int j = 0; j < pc; j++) {
                 int nn = ce->nodes[j];
                 if (nn >= 0 && !reach[nn]) {
                     reach[nn] = 1;
