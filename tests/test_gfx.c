@@ -7,6 +7,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 #include "core/gfx.h"
@@ -161,6 +162,72 @@ static void test_circuit_draw(void)
     sim_destroy(sim);
 }
 
+/* Тест 5: цвет по току. */
+static void test_current_color(void)
+{
+    printf("Gfx: цвет по току\n");
+
+    GfxColor pos = elm_current_color(0.01);
+    GfxColor neg = elm_current_color(-0.01);
+
+    /* При +токе — голубой (g и b высокие). */
+    int gp = (pos >> 8) & 0xFF, bp = pos & 0xFF;
+    check_true("+ток — голубой", gp > 200 && bp > 200);
+
+    /* При -токе — фиолетовый (r и b высокие). */
+    int rn = (neg >> 16) & 0xFF, bn = neg & 0xFF;
+    check_true("-ток — фиолетовый", rn > 200 && bn > 200);
+}
+
+/* Тест 6: анимация тока обновляет фазу. */
+static void test_dot_animation(void)
+{
+    printf("Gfx: анимация тока\n");
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    e->current = 0.001;
+    e->curcount = 0;
+
+    elm_update_dot_count(e, 1);
+    check_true("фаза изменилась при работе", e->curcount != 0);
+
+    double before = e->curcount;
+    elm_update_dot_count(e, 0);
+    check_true("фаза не меняется при остановке", e->curcount == before);
+
+    /* Большой ток — маркер «слишком быстро». */
+    e->current = 100.0;
+    elm_update_dot_count(e, 1);
+    check_true("большой ток помечен", e->curcount == 100.0);
+
+    elm_destroy(e);
+}
+
+/* Тест 7: подписи значений. */
+static void test_value_text(void)
+{
+    printf("Gfx: подписи значений\n");
+
+    CircuitElm *r = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    r->params[0] = 4700.0;
+    char buf[64];
+    elm_value_text(r, buf, sizeof(buf));
+    check_true("резистор: 4.7k", strstr(buf, "4.7") != NULL && strstr(buf, "k") != NULL);
+    elm_destroy(r);
+
+    CircuitElm *c = elm_create(ELM_CAPACITOR, 0, 0, 32, 0);
+    c->params[0] = 1e-6;
+    elm_value_text(c, buf, sizeof(buf));
+    check_true("конденсатор: 1µF", strstr(buf, "1") != NULL && strstr(buf, "F") != NULL);
+    elm_destroy(c);
+
+    /* Провод не имеет значения. */
+    CircuitElm *w = elm_create(ELM_WIRE, 0, 0, 32, 0);
+    elm_value_text(w, buf, sizeof(buf));
+    check_true("провод без подписи", buf[0] == '\0');
+    elm_destroy(w);
+}
+
 int main(void)
 {
     printf("=== Тесты графического слоя ===\n\n");
@@ -171,6 +238,12 @@ int main(void)
     test_grid_off();
     printf("\n");
     test_circuit_draw();
+    printf("\n");
+    test_current_color();
+    printf("\n");
+    test_dot_animation();
+    printf("\n");
+    test_value_text();
     printf("\n");
 
     if (g_failures == 0) {

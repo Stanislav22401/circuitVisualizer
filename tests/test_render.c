@@ -39,7 +39,10 @@ static CircuitSim *build_demo(void)
 
     analyze_circuit(sim);
     stamp_circuit(sim);
-    run_circuit(sim);
+    for (int i = 0; i < 5; i++)
+        run_circuit(sim);
+    for (int i = 0; i < sim->elmCount; i++)
+        elm_update_dot_count(sim->elms[i], 1);
     return sim;
 }
 
@@ -93,6 +96,10 @@ int main(int argc, char **argv)
     Gfx *g = gfx_gdi_create(memDC);
     SceneView view = { 1.0, 0, 0, 16, 1, 1 };
     g->scale = view.scale;
+    g->originX = view.originX;
+    g->originY = view.originY;
+    g->showDots = 1;
+    g->colorByCurrent = 0;
     g->originX = view.originX;
     g->originY = view.originY;
 
