@@ -135,6 +135,14 @@ static void render_scene(HDC hdc, AppState *st)
                     e->bbox[2] - e->bbox[0], e->bbox[3] - e->bbox[1]);
     }
 
+    /* «Призрак» добавляемого элемента. */
+    CircuitElm *ghost = editor_make_ghost(st->ed);
+    if (ghost) {
+        ghost->selected = 0;
+        scene_draw_elm(g, ghost, &st->view);
+        elm_destroy(ghost);
+    }
+
     gfx_gdi_destroy(g);
 
     BitBlt(hdc, 0, 0, st->clientW, st->clientH, memDC, 0, 0, SRCCOPY);
@@ -200,10 +208,11 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             wy = snap(wy, GRID_STEP);
 
             if (st->ed->pendingType) {
-                /* Установка нового элемента. */
-                st->ed->pendingType = 0;
-                editor_commit_add(st->ed, wx, wy);
-                rebuild(st, hWnd);
+                /* Добавление: первый клик — начало, второй — фиксация. */
+                if (editor_add_click(st->ed, wx, wy))
+                    rebuild(st, hWnd);
+                else
+                    InvalidateRect(hWnd, NULL, FALSE);
                 break;
             }
 
@@ -238,6 +247,14 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         {
             int wx, wy;
             screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+
+            /* Протягивание нового элемента: обновляем вторую точку. */
+            if (st->ed->adding) {
+                editor_add_move(st->ed,
+                                snap(wx, GRID_STEP), snap(wy, GRID_STEP));
+                InvalidateRect(hWnd, NULL, FALSE);
+                break;
+            }
 
             if (st->panning || (st->spaceDown && (wParam & MK_LBUTTON))) {
                 /* Панорамирование. */
@@ -324,7 +341,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             InvalidateRect(hWnd, NULL, FALSE);
             break;
         case VK_ESCAPE:
-            st->ed->pendingType = 0;
+            editor_cancel_add(st->ed);
             editor_clear_selection(st->ed);
             InvalidateRect(hWnd, NULL, FALSE);
             break;
