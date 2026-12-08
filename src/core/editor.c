@@ -152,21 +152,77 @@ int editor_redo(Editor *ed)
 void editor_begin_add(Editor *ed, int type)
 {
     ed->pendingType = type;
+    ed->adding = 0;
 }
 
-void editor_commit_add(Editor *ed, int x, int y)
+/* Один клик при добавлении. Возвращает 1, если элемент создан. */
+int editor_add_click(Editor *ed, int x, int y)
 {
     if (ed->pendingType == 0)
-        return;
+        return 0;
+
+    /* Одновыводные элементы (земля) ставим сразу одним кликом. */
+    if (ed->pendingType == ELM_GROUND) {
+        editor_push_undo(ed);
+        CircuitElm *g = elm_create(ed->pendingType, x, y, x, y);
+        if (g) {
+            sim_add_elm(ed->sim, g);
+            editor_clear_selection(ed);
+            editor_select(ed, ed->sim->elmCount - 1, 0);
+            ed->dirty = 1;
+        }
+        ed->adding = 0;
+        ed->pendingType = 0;
+        return 1;
+    }
+
+    if (!ed->adding) {
+        /* Первый клик — закрепляем первую точку. */
+        ed->adding = 1;
+        ed->pendingX = x;
+        ed->pendingY = y;
+        ed->pendingEndX = x;
+        ed->pendingEndY = y;
+        return 0;
+    }
+
+    /* Второй клик — создаём элемент между точками. */
     editor_push_undo(ed);
-    CircuitElm *e = elm_create(ed->pendingType, x, y, x, y);
+    CircuitElm *e = elm_create(ed->pendingType,
+                               ed->pendingX, ed->pendingY,
+                               ed->pendingEndX, ed->pendingEndY);
     if (e) {
         sim_add_elm(ed->sim, e);
         editor_clear_selection(ed);
         editor_select(ed, ed->sim->elmCount - 1, 0);
         ed->dirty = 1;
     }
+    ed->adding = 0;
     ed->pendingType = 0;
+    return 1;
+}
+
+void editor_add_move(Editor *ed, int x, int y)
+{
+    if (ed->adding) {
+        ed->pendingEndX = x;
+        ed->pendingEndY = y;
+    }
+}
+
+void editor_cancel_add(Editor *ed)
+{
+    ed->adding = 0;
+    ed->pendingType = 0;
+}
+
+CircuitElm *editor_make_ghost(Editor *ed)
+{
+    if (!ed->adding || ed->pendingType == 0)
+        return NULL;
+    return elm_create(ed->pendingType,
+                      ed->pendingX, ed->pendingY,
+                      ed->pendingEndX, ed->pendingEndY);
 }
 
 void editor_delete_selection(Editor *ed)

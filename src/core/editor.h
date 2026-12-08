@@ -29,7 +29,9 @@ typedef struct Editor {
 
     /* Добавление нового элемента (призрак под курсором). */
     int  pendingType;              /* ElmType или 0 */
-    int  pendingX, pendingY;       /* первая точка */
+    int  adding;                   /* идёт протягивание (после первого клика) */
+    int  pendingX, pendingY;       /* первая точка (закреплена) */
+    int  pendingEndX, pendingEndY; /* текущая вторая точка (следует за курсором) */
 
     /* Буфер копирования (текст). */
     char clip[EDITOR_CLIP_MAX * 64];
@@ -76,8 +78,20 @@ int  editor_redo(Editor *ed);
 
 /* Начать добавление элемента заданного типа. */
 void editor_begin_add(Editor *ed, int type);
-/* Завершить добавление в точке (x,y) (призрак -> элемент). */
-void editor_commit_add(Editor *ed, int x, int y);
+
+/* Обработать клик при добавлении.
+ * Первый клик задаёт первый вывод, второй — второй вывод и создаёт элемент.
+ * Возвращает 1, если элемент создан; 0, если только начато протягивание. */
+int  editor_add_click(Editor *ed, int x, int y);
+
+/* Обновить вторую точку «призрака» при движении курсора. */
+void editor_add_move(Editor *ed, int x, int y);
+
+/* Отменить начатое добавление. */
+void editor_cancel_add(Editor *ed);
+
+/* Построить временный элемент-«призрак» для отрисовки (или NULL). */
+CircuitElm *editor_make_ghost(Editor *ed);
 
 /* Удалить выделенные. */
 void editor_delete_selection(Editor *ed);
