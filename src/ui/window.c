@@ -37,6 +37,13 @@ typedef struct AppState {
 
     int  spaceDown;      /* пробел зажат (панорамирование) */
     int  panning;        /* средняя кнопка/пробел + ЛКМ */
+
+    /* Симуляция. */
+    int  running;        /* идёт ли расчёт */
+    int  iterPerFrame;   /* итераций на кадр (скорость) */
+    int  showCurrent;    /* цвет по току (иначе по напряжению) */
+    int  showDots;       /* анимация тока */
+    unsigned long frame; /* счётчик кадров */
 } AppState;
 
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -117,6 +124,8 @@ static void render_scene(HDC hdc, AppState *st)
     g->scale = st->view.scale;
     g->originX = st->view.originX;
     g->originY = st->view.originY;
+    g->showDots = st->showDots && st->running;
+    g->colorByCurrent = st->showCurrent;
 
     int wx0 = (int)((0 - g->originX) / g->scale);
     int wy0 = (int)((PALETTE_H - g->originY) / g->scale);
@@ -170,11 +179,29 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         st->view.showValues = 1;
         st->clientW = DEFAULT_WINDOW_W;
         st->clientH = DEFAULT_WINDOW_H;
+        st->running = 1;          /* симуляция запущена по умолчанию */
+        st->iterPerFrame = 1;
+        st->showDots = 1;
+        st->showCurrent = 0;
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
         create_palette(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
+        SetTimer(hWnd, TIMER_SIMULATION, 16, NULL);   /* ~60 FPS */
         return 0;
     }
+
+    /* Кадр симуляции: несколько шагов расчёта + обновление анимации. */
+    case WM_TIMER:
+        if (st && st->running) {
+            for (int i = 0; i < st->iterPerFrame; i++)
+                run_circuit(st->sim);
+            /* Обновляем фазу точек тока у всех элементов. */
+            for (int i = 0; i < st->sim->elmCount; i++)
+                elm_update_dot_count(st->sim->elms[i], st->running);
+            st->frame++;
+            InvalidateRect(hWnd, NULL, FALSE);
+        }
+        return 0;
 
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -379,10 +406,82 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
     case WM_COMMAND: {
         int id = LOWORD(wParam);
-        if (st && id >= ID_PALETTE_BASE && id < ID_PALETTE_BASE + st->paletteCount) {
+        if (!st)
+            return 0;
+
+        /* Палитра компонентов. */
+        if (id >= ID_PALETTE_BASE && id < ID_PALETTE_BASE + st->paletteCount) {
             int idx = id - ID_PALETTE_BASE;
             editor_begin_add(st->ed, g_palette[idx].type);
             SetCursor(LoadCursorW(NULL, IDC_CROSS));
+            return 0;
+        }
+
+        /* Меню «Симуляция». */
+        switch (id) {
+        case IDM_SIM_RUN:
+            st->running = !st->running;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_SIM_RESET:
+            for (int i = 0; i < st->sim->elmCount; i++)
+                if (st->sim->elms[i]->reset)
+                    st->sim->elms[i]->reset(st->sim->elms[i]);
+            st->sim->t = 0;
+            analyze_circuit(st->sim);
+            stamp_circuit(st->sim);
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_SIM_STEP:
+            run_circuit(st->sim);
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_SIM_SPEEDUP:
+            if (st->iterPerFrame < 64) st->iterPerFrame++;
+            break;
+        case IDM_SIM_SPEEDDOWN:
+            if (st->iterPerFrame > 1) st->iterPerFrame--;
+            break;
+
+        /* Меню «Вид». */
+        case IDM_VIEW_GRID:
+            st->view.showGrid = !st->view.showGrid;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_VIEW_VALUES:
+            st->view.showValues = !st->view.showValues;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_VIEW_CURRENTS:
+            st->showCurrent = !st->showCurrent;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_VIEW_ZOOMIN:
+            editor_zoom(st->ed, 1.25, st->clientW / 2, st->clientH / 2);
+            st->view.scale = st->ed->scale;
+            st->view.originX = st->ed->originX;
+            st->view.originY = st->ed->originY;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_VIEW_ZOOMOUT:
+            editor_zoom(st->ed, 0.8, st->clientW / 2, st->clientH / 2);
+            st->view.scale = st->ed->scale;
+            st->view.originX = st->ed->originX;
+            st->view.originY = st->ed->originY;
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+
+        /* Меню «Файл». */
+        case IDM_FILE_NEW:
+            editor_push_undo(st->ed);
+            sim_clear(st->sim);
+            editor_clear_selection(st->ed);
+            analyze_circuit(st->sim);
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_FILE_EXIT:
+            DestroyWindow(hWnd);
+            break;
         }
         return 0;
     }
@@ -392,6 +491,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         return 0;
 
     case WM_DESTROY:
+        KillTimer(hWnd, TIMER_SIMULATION);
         if (st) {
             editor_destroy(st->ed);
             sim_destroy(st->sim);
