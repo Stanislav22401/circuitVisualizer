@@ -1,0 +1,579 @@
+/*
+ * core/sim.c — численное ядро: анализ схемы, сборка матрицы, решение.
+ *
+ * Порт основных частей CirSim.java (CircuitJS1): analyzeCircuit,
+ * stampCircuit, runCircuit и вспомогательные штампы.
+ *
+ * Сознательные упрощения MVP (не влияют на результаты расчёта):
+ *   - Матрица не упрощается (simplifyMatrix опущен) — решается целиком.
+ *   - Провод — обычный резистор с малым сопротивлением, поэтому отдельный
+ *     механизм wireInfoList/calcWireInfo не нужен.
+ */
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "sim.h"
+
+/* Сопротивление, которым «плавающие» узлы подключаются к земле. */
+#define BIG_RESISTANCE 1e8
+
+/* ------------------------------------------------------------------ */
+/* Жизненный цикл                                                      */
+/* ------------------------------------------------------------------ */
+
+CircuitSim *sim_create(void)
+{
+    CircuitSim *sim = (CircuitSim *)calloc(1, sizeof(CircuitSim));
+    if (!sim)
+        return NULL;
+
+    sim->elmCap = 16;
+    sim->elms = (CircuitElm **)calloc((size_t)sim->elmCap, sizeof(CircuitElm *));
+    if (!sim->elms) {
+        free(sim);
+        return NULL;
+    }
+
+    sim->maxTimeStep = 5e-6;
+    sim->minTimeStep = 1e-9;
+    sim->timeStep = sim->maxTimeStep;
+    sim->t = 0.0;
+    return sim;
+}
+
+static void free_matrix(double **m, int n)
+{
+    if (!m)
+        return;
+    for (int i = 0; i < n; i++)
+        free(m[i]);
+    free(m);
+}
+
+static double **alloc_matrix(int n)
+{
+    if (n <= 0)
+        return NULL;
+    double **m = (double **)calloc((size_t)n, sizeof(double *));
+    if (!m)
+        return NULL;
+    for (int i = 0; i < n; i++) {
+        m[i] = (double *)calloc((size_t)n, sizeof(double));
+        if (!m[i]) {
+            free_matrix(m, i);
+            return NULL;
+        }
+    }
+    return m;
+}
+
+void sim_destroy(CircuitSim *sim)
+{
+    if (!sim)
+        return;
+    sim_clear(sim);
+    free(sim->elms);
+    free(sim->nodes);
+    free_matrix(sim->matrix, sim->matrixSize);
+    free_matrix(sim->origMatrix, sim->matrixSize);
+    free(sim->rightSide);
+    free(sim->origRightSide);
+    free(sim->permute);
+    free(sim->nodeVoltages);
+    free(sim->lastNodeVoltages);
+    free(sim->voltageSources);
+    free(sim);
+}
+
+void sim_add_elm(CircuitSim *sim, CircuitElm *e)
+{
+    if (sim->elmCount >= sim->elmCap) {
+        sim->elmCap *= 2;
+        sim->elms = (CircuitElm **)realloc(sim->elms,
+                                           (size_t)sim->elmCap * sizeof(CircuitElm *));
+    }
+    sim->elms[sim->elmCount++] = e;
+}
+
+void sim_clear(CircuitSim *sim)
+{
+    for (int i = 0; i < sim->elmCount; i++) {
+        CircuitElm *e = sim->elms[i];
+        if (e && e->destroy)
+            e->destroy(e);
+    }
+    sim->elmCount = 0;
+
+    for (int i = 0; i < sim->nodeCount; i++)
+        free(sim->nodes[i].links);
+    sim->nodeCount = 0;
+
+    free_matrix(sim->matrix, sim->matrixSize);
+    free_matrix(sim->origMatrix, sim->matrixSize);
+    sim->matrix = NULL;
+    sim->origMatrix = NULL;
+    sim->matrixSize = 0;
+
+    free(sim->rightSide);      sim->rightSide = NULL;
+    free(sim->origRightSide);  sim->origRightSide = NULL;
+    free(sim->permute);        sim->permute = NULL;
+    free(sim->nodeVoltages);   sim->nodeVoltages = NULL;
+    free(sim->lastNodeVoltages); sim->lastNodeVoltages = NULL;
+    free(sim->voltageSources); sim->voltageSources = NULL;
+    sim->voltageSourceCount = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Работа с узлами                                                     */
+/* ------------------------------------------------------------------ */
+
+/* Запись карты «координата -> узел» (линейный поиск, схемы малы). */
+typedef struct NodeMapEntry {
+    int x, y;
+    int node;       /* индекс узла, -1 — ещё не назначен */
+} NodeMapEntry;
+
+static CircuitNode *get_node(CircuitSim *sim, int idx)
+{
+    if (idx < 0 || idx >= sim->nodeCount)
+        return NULL;
+    return &sim->nodes[idx];
+}
+
+static void node_add_link(CircuitSim *sim, int node, CircuitElm *elm, int num)
+{
+    CircuitNode *cn = get_node(sim, node);
+    if (!cn)
+        return;
+    if (cn->linksCount >= cn->linksCap) {
+        cn->linksCap = cn->linksCap ? cn->linksCap * 2 : 4;
+        cn->links = (CircuitNodeLink *)realloc(cn->links,
+                                               (size_t)cn->linksCap * sizeof(CircuitNodeLink));
+    }
+    cn->links[cn->linksCount].elm = elm;
+    cn->links[cn->linksCount].num = num;
+    cn->linksCount++;
+}
+
+/* Выделить новый узел, вернуть его индекс. */
+static int alloc_node(CircuitSim *sim, int internal)
+{
+    if (sim->nodeCount >= sim->nodeCap) {
+        sim->nodeCap = sim->nodeCap ? sim->nodeCap * 2 : 16;
+        sim->nodes = (CircuitNode *)realloc(sim->nodes,
+                                            (size_t)sim->nodeCap * sizeof(CircuitNode));
+    }
+    CircuitNode *cn = &sim->nodes[sim->nodeCount];
+    memset(cn, 0, sizeof(*cn));
+    cn->internal = internal;
+    return sim->nodeCount++;
+}
+
+/* ------------------------------------------------------------------ */
+/* Анализ схемы                                                        */
+/* ------------------------------------------------------------------ */
+
+int analyze_circuit(CircuitSim *sim)
+{
+    int i, j;
+
+    /* Сброс прежнего состояния узлов. */
+    for (i = 0; i < sim->nodeCount; i++)
+        free(sim->nodes[i].links);
+    sim->nodeCount = 0;
+    sim->stopFlag = 0;
+    sim->stopMessage = NULL;
+
+    if (sim->elmCount == 0)
+        return 0;
+
+    /* Карта координат выводов. Размер — по числу выводов с запасом. */
+    int mapCap = 1;
+    for (i = 0; i < sim->elmCount; i++)
+        mapCap += sim->elms[i]->postCount;
+    NodeMapEntry *map = (NodeMapEntry *)calloc((size_t)mapCap, sizeof(NodeMapEntry));
+    int mapSize = 0;
+
+    /* Узел 0 — земля. */
+    alloc_node(sim, 0);
+
+    /* Регистрируем все выводы земли как узел 0. */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->type != ELM_GROUND)
+            continue;
+        for (j = 0; j < ce->postCount; j++) {
+            map[mapSize].x = ce->postX[j];
+            map[mapSize].y = ce->postY[j];
+            map[mapSize].node = 0;
+            mapSize++;
+        }
+    }
+
+    /* Назначаем узлы выводам: одинаковые координаты -> один узел. */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->type == ELM_GROUND)
+            continue;
+        for (j = 0; j < ce->postCount; j++) {
+            int px = ce->postX[j];
+            int py = ce->postY[j];
+            int found = -1;
+            for (int k = 0; k < mapSize; k++) {
+                if (map[k].x == px && map[k].y == py) {
+                    found = k;
+                    break;
+                }
+            }
+            int node;
+            if (found >= 0 && map[found].node != -1) {
+                node = map[found].node;
+            } else if (found >= 0) {
+                node = alloc_node(sim, 0);
+                map[found].node = node;
+            } else {
+                node = alloc_node(sim, 0);
+                map[mapSize].x = px;
+                map[mapSize].y = py;
+                map[mapSize].node = node;
+                mapSize++;
+            }
+            ce->nodes[j] = node;
+            node_add_link(sim, node, ce, j);
+        }
+        /* Внутренние узлы компонента (пока не используются в MVP). */
+    }
+    free(map);
+
+    /* Подсчёт источников напряжения и определение нелинейности. */
+    sim->circuitNonLinear = 0;
+    int vscount = 0;
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->nonLinear && ce->nonLinear(ce))
+            sim->circuitNonLinear = 1;
+        int ivs = ce->getVoltageSourceCount ? ce->getVoltageSourceCount(ce) : 0;
+        vscount += ivs;
+    }
+    sim->voltageSourceCount = vscount;
+
+    free(sim->voltageSources);
+    sim->voltageSources = vscount
+        ? (CircuitElm **)calloc((size_t)vscount, sizeof(CircuitElm *))
+        : NULL;
+
+    /* Назначаем индексы источников напряжения. */
+    int vn = 0;
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        int ivs = ce->getVoltageSourceCount ? ce->getVoltageSourceCount(ce) : 0;
+        for (j = 0; j < ivs; j++) {
+            sim->voltageSources[vn] = ce;
+            if (ce->setVoltageSource)
+                ce->setVoltageSource(ce, j, vn);
+            vn++;
+        }
+    }
+
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Штампы матрицы                                                      */
+/* ------------------------------------------------------------------ */
+
+void stamp_matrix(CircuitSim *sim, int i, int j, double x)
+{
+    if (i > 0 && j > 0)
+        sim->matrix[i - 1][j - 1] += x;
+}
+
+void stamp_right_side(CircuitSim *sim, int i, double x)
+{
+    if (i > 0)
+        sim->rightSide[i - 1] += x;
+}
+
+void stamp_resistor(CircuitSim *sim, int n1, int n2, double r)
+{
+    double r0 = 1.0 / r;
+    stamp_matrix(sim, n1, n1, r0);
+    stamp_matrix(sim, n2, n2, r0);
+    stamp_matrix(sim, n1, n2, -r0);
+    stamp_matrix(sim, n2, n1, -r0);
+}
+
+void stamp_conductance(CircuitSim *sim, int n1, int n2, double r0)
+{
+    stamp_matrix(sim, n1, n1, r0);
+    stamp_matrix(sim, n2, n2, r0);
+    stamp_matrix(sim, n1, n2, -r0);
+    stamp_matrix(sim, n2, n1, -r0);
+}
+
+void stamp_voltage_source(CircuitSim *sim, int n1, int n2, int vs, double v)
+{
+    int vn = sim->nodeCount + vs;
+    stamp_matrix(sim, vn, n1, -1);
+    stamp_matrix(sim, vn, n2, 1);
+    stamp_right_side(sim, vn, v);
+    stamp_matrix(sim, n1, vn, 1);
+    stamp_matrix(sim, n2, vn, -1);
+}
+
+void stamp_voltage_source_noval(CircuitSim *sim, int n1, int n2, int vs)
+{
+    int vn = sim->nodeCount + vs;
+    stamp_matrix(sim, vn, n1, -1);
+    stamp_matrix(sim, vn, n2, 1);
+    stamp_matrix(sim, n1, vn, 1);
+    stamp_matrix(sim, n2, vn, -1);
+}
+
+void update_voltage_source(CircuitSim *sim, int vs, double v)
+{
+    stamp_right_side(sim, sim->nodeCount + vs, v);
+}
+
+void stamp_current_source(CircuitSim *sim, int n1, int n2, double i)
+{
+    stamp_right_side(sim, n1, -i);
+    stamp_right_side(sim, n2, i);
+}
+
+void stamp_vcvs(CircuitSim *sim, int n1, int n2, double coef, int vs)
+{
+    int vn = sim->nodeCount + vs;
+    stamp_matrix(sim, vn, n1, coef);
+    stamp_matrix(sim, vn, n2, -coef);
+}
+
+void stamp_vccs(CircuitSim *sim, int cn1, int cn2, int vn1, int vn2, double g)
+{
+    stamp_matrix(sim, cn1, vn1, g);
+    stamp_matrix(sim, cn2, vn2, g);
+    stamp_matrix(sim, cn1, vn2, -g);
+    stamp_matrix(sim, cn2, vn1, -g);
+}
+
+void stamp_cccs(CircuitSim *sim, int n1, int n2, int vs, double gain)
+{
+    int vn = sim->nodeCount + vs;
+    stamp_matrix(sim, n1, vn, gain);
+    stamp_matrix(sim, n2, vn, -gain);
+}
+
+/* ------------------------------------------------------------------ */
+/* Сборка матрицы                                                      */
+/* ------------------------------------------------------------------ */
+
+/* Пересоздать «плавающие» узлы как заземлённые резистором. */
+static void connect_unconnected(CircuitSim *sim)
+{
+    /* Определяем достижимость от земли. */
+    int n = sim->nodeCount;
+    unsigned char *reach = (unsigned char *)calloc((size_t)n, 1);
+    reach[0] = 1;
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int i = 0; i < sim->elmCount; i++) {
+            CircuitElm *ce = sim->elms[i];
+            int any = 0;
+            for (int j = 0; j < ce->postCount; j++)
+                if (ce->nodes[j] >= 0 && reach[ce->nodes[j]])
+                    any = 1;
+            if (!any)
+                continue;
+            for (int j = 0; j < ce->postCount; j++) {
+                int nn = ce->nodes[j];
+                if (nn >= 0 && !reach[nn]) {
+                    reach[nn] = 1;
+                    changed = 1;
+                }
+            }
+        }
+    }
+    for (int i = 1; i < n; i++) {
+        if (!reach[i])
+            stamp_resistor(sim, 0, i, BIG_RESISTANCE);
+    }
+    free(reach);
+}
+
+int stamp_circuit(CircuitSim *sim)
+{
+    int i;
+
+    if (sim->elmCount == 0)
+        return 0;
+
+    int matrixSize = (sim->nodeCount - 1) + sim->voltageSourceCount;
+    if (matrixSize < 0)
+        matrixSize = 0;
+
+    /* Освобождаем предыдущие матрицы. */
+    free_matrix(sim->matrix, sim->matrixSize);
+    free_matrix(sim->origMatrix, sim->matrixSize);
+    free(sim->rightSide);
+    free(sim->origRightSide);
+    free(sim->permute);
+    free(sim->nodeVoltages);
+    free(sim->lastNodeVoltages);
+
+    sim->matrixSize = matrixSize;
+    sim->matrix = alloc_matrix(matrixSize);
+    sim->origMatrix = alloc_matrix(matrixSize);
+    sim->rightSide = (double *)calloc((size_t)(matrixSize ? matrixSize : 1), sizeof(double));
+    sim->origRightSide = (double *)calloc((size_t)(matrixSize ? matrixSize : 1), sizeof(double));
+    sim->permute = (int *)calloc((size_t)(matrixSize ? matrixSize : 1), sizeof(int));
+    sim->nodeVoltages = (double *)calloc((size_t)(sim->nodeCount ? sim->nodeCount : 1), sizeof(double));
+    sim->lastNodeVoltages = (double *)calloc((size_t)(sim->nodeCount ? sim->nodeCount : 1), sizeof(double));
+
+    connect_unconnected(sim);
+
+    /* Собираем линейные элементы. */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->stamp)
+            ce->stamp(ce, sim);
+    }
+
+    /* Сохраняем исходную матрицу и правую часть. */
+    for (i = 0; i < matrixSize; i++) {
+        memcpy(sim->origMatrix[i], sim->matrix[i], (size_t)matrixSize * sizeof(double));
+        sim->origRightSide[i] = sim->rightSide[i];
+    }
+
+    /* Для линейной схемы LU-разложение делаем один раз. */
+    if (!sim->circuitNonLinear) {
+        if (!lu_factor(sim->matrix, sim->matrixSize, sim->permute)) {
+            sim->stopFlag = 1;
+            sim->stopMessage = "Singular matrix!";
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Применение решения                                                  */
+/* ------------------------------------------------------------------ */
+
+static void set_node_voltages(CircuitSim *sim, double *nv)
+{
+    for (int j = 0; j < sim->nodeCount - 1; j++) {
+        double res = nv[j];
+        CircuitNode *cn = get_node(sim, j + 1);
+        if (!cn)
+            continue;
+        for (int k = 0; k < cn->linksCount; k++) {
+            CircuitNodeLink *cnl = &cn->links[k];
+            if (cnl->elm->setNodeVoltage)
+                cnl->elm->setNodeVoltage(cnl->elm, cnl->num, res);
+        }
+    }
+}
+
+static void apply_solved_right_side(CircuitSim *sim, double *rs)
+{
+    int j;
+    for (j = 0; j < sim->matrixSize; j++) {
+        double res = rs[j];
+        if (j < sim->nodeCount - 1) {
+            sim->nodeVoltages[j] = res;
+        } else {
+            int ji = j - (sim->nodeCount - 1);
+            if (ji < sim->voltageSourceCount && sim->voltageSources[ji]) {
+                CircuitElm *vs = sim->voltageSources[ji];
+                vs->current = res;
+            }
+        }
+    }
+    set_node_voltages(sim, sim->nodeVoltages);
+}
+
+/* ------------------------------------------------------------------ */
+/* Итерационный цикл                                                   */
+/* ------------------------------------------------------------------ */
+
+int run_circuit(CircuitSim *sim)
+{
+    int i;
+
+    if (sim->matrixSize <= 0 || sim->elmCount == 0)
+        return 0;
+
+    int subiterCount = 5000;
+    int subiter;
+
+    for (subiter = 0; subiter < subiterCount; subiter++) {
+        sim->converged = 1;
+
+        /* Восстанавливаем правую часть; для нелинейной схемы — и матрицу. */
+        memcpy(sim->rightSide, sim->origRightSide,
+               (size_t)sim->matrixSize * sizeof(double));
+        if (sim->circuitNonLinear) {
+            for (i = 0; i < sim->matrixSize; i++)
+                memcpy(sim->matrix[i], sim->origMatrix[i],
+                       (size_t)sim->matrixSize * sizeof(double));
+        }
+
+        for (i = 0; i < sim->elmCount; i++) {
+            CircuitElm *ce = sim->elms[i];
+            if (ce->doStep)
+                ce->doStep(ce, sim);
+        }
+
+        if (sim->circuitNonLinear) {
+            if (sim->converged && subiter > 0)
+                break;
+            if (!lu_factor(sim->matrix, sim->matrixSize, sim->permute)) {
+                sim->stopFlag = 1;
+                sim->stopMessage = "Singular matrix!";
+                return -1;
+            }
+        }
+
+        lu_solve(sim->matrix, sim->matrixSize, sim->permute, sim->rightSide);
+        apply_solved_right_side(sim, sim->rightSide);
+
+        if (!sim->circuitNonLinear)
+            break;
+    }
+
+    if (subiter == subiterCount) {
+        sim->stopFlag = 1;
+        sim->stopMessage = "Convergence failed!";
+        return -1;
+    }
+
+    sim->t += sim->timeStep;
+
+    /* Запоминаем напряжения узлов для возможного перезапуска. */
+    for (i = 0; i < sim->nodeCount; i++)
+        sim->lastNodeVoltages[i] = sim->nodeVoltages[i];
+
+    /* Пересчёт токов элементов. */
+    for (i = 0; i < sim->elmCount; i++) {
+        CircuitElm *ce = sim->elms[i];
+        if (ce->calculateCurrent)
+            ce->calculateCurrent(ce);
+    }
+
+    return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Доступ к результатам                                                */
+/* ------------------------------------------------------------------ */
+
+double sim_node_voltage(CircuitSim *sim, int node)
+{
+    if (node == 0)
+        return 0.0;
+    if (node < 0 || node > sim->nodeCount - 1)
+        return 0.0;
+    return sim->nodeVoltages[node - 1];
+}
