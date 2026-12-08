@@ -32,6 +32,10 @@ struct Gfx {
     int      fontSize;
     int      bold;
 
+    /* Режимы отображения. */
+    int      showDots;       /* рисовать анимацию тока */
+    int      colorByCurrent; /* цвет проводников по току (иначе по напряжению) */
+
     /* Примитивы (координаты — мировые). */
     void (*setColor)(Gfx *g, GfxColor c);
     void (*setLineWidth)(Gfx *g, double w);

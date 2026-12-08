@@ -188,11 +188,40 @@ GfxColor elm_voltage_color(double v)
     return (GfxColor)((r << 16) | (g << 8) | b);
 }
 
+GfxColor elm_current_color(double i)
+{
+    /* Диапазон отображения ±0.01 А. */
+    const double range = 0.01;
+    double t = i / range;
+    if (t > 1.0) t = 1.0;
+    if (t < -1.0) t = -1.0;
+
+    int r, g, b;
+    if (t >= 0) {
+        /* серый -> голубой */
+        r = (int)(128 * (1 - t));
+        g = (int)(128 + 127 * t);
+        b = (int)(128 + 127 * t);
+    } else {
+        /* серый -> фиолетовый */
+        double a = -t;
+        r = (int)(128 + 127 * a);
+        g = (int)(128 * (1 - a));
+        b = (int)(128 + 127 * a);
+    }
+    return (GfxColor)((r << 16) | (g << 8) | b);
+}
+
+GfxColor elm_body_color(Gfx *g, double v, double i)
+{
+    return g->colorByCurrent ? elm_current_color(i) : elm_voltage_color(v);
+}
+
 void elm_draw_leads(CircuitElm *e, Gfx *g)
 {
-    g->setColor(g, elm_voltage_color(e->volts[0]));
+    g->setColor(g, elm_body_color(g, e->volts[0], e->current));
     gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->lead1.x, e->lead1.y);
-    g->setColor(g, elm_voltage_color(e->volts[1]));
+    g->setColor(g, elm_body_color(g, e->volts[1], e->current));
     gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->point2.x, e->point2.y);
 }
 
@@ -208,5 +237,105 @@ void elm_draw_posts(CircuitElm *e, Gfx *g)
     for (int i = 0; i < n && i < ELM_MAX_POSTS; i++) {
         Point p = elm_get_post(e, i);
         elm_draw_post(g, p.x, p.y);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Анимация тока                                                       */
+/* ------------------------------------------------------------------ */
+
+#define CURRENT_TOO_FAST 100.0
+
+/* Масштаб тока для скорости точек (аналог currentMult). */
+#define ELM_CURRENT_MULT 1.7
+
+void elm_update_dot_count(CircuitElm *e, int running)
+{
+    if (!running)
+        return;
+    double cadd = e->current * ELM_CURRENT_MULT;
+    if (cadd > 6 || cadd < -6) {
+        e->curcount = CURRENT_TOO_FAST;
+        return;
+    }
+    if (e->curcount == CURRENT_TOO_FAST)
+        e->curcount = 0;
+    cadd = fmod(cadd, 8.0);
+    e->curcount += cadd;
+}
+
+void elm_draw_dots(Gfx *g, Point a, Point b, double pos)
+{
+    if (!g->showDots || pos == 0)
+        return;
+
+    int dx = b.x - a.x;
+    int dy = b.y - a.y;
+    double dn = sqrt((double)(dx * dx + dy * dy));
+    if (dn < 1)
+        return;
+
+    g->setColor(g, 0xFFFF00u);   /* жёлтые точки тока */
+
+    int ds = 16;
+    if (pos == CURRENT_TOO_FAST || pos == -CURRENT_TOO_FAST)
+        pos = 0;
+    pos = fmod(pos, ds);
+    if (pos < 0)
+        pos += ds;
+
+    for (double di = pos; di < dn; di += ds) {
+        int x0 = (int)(a.x + di * dx / dn);
+        int y0 = (int)(a.y + di * dy / dn);
+        g->fillRect(g, x0 - 2, y0 - 2, 4, 4);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Подписи значений                                                    */
+/* ------------------------------------------------------------------ */
+
+/* Отформатировать значение с приставкой (к, м, мк...). */
+static void fmt_value(double v, const char *unit, char *out, size_t n)
+{
+    const char *prefix = "";
+    double av = v < 0 ? -v : v;
+    if (av >= 1e6)      { v /= 1e6; prefix = "M"; }
+    else if (av >= 1e3) { v /= 1e3; prefix = "k"; }
+    else if (av >= 1)   { prefix = ""; }
+    else if (av >= 1e-3){ v *= 1e3; prefix = "m"; }
+    else if (av >= 1e-6){ v *= 1e6; prefix = "\xC2\xB5"; } /* µ в UTF-8 */
+    else if (av >= 1e-9){ v *= 1e9; prefix = "n"; }
+    else                { v *= 1e12; prefix = "p"; }
+    snprintf(out, n, "%.3g%s%s", v, prefix, unit);
+}
+
+void elm_value_text(CircuitElm *e, char *buf, size_t n)
+{
+    buf[0] = '\0';
+    switch (e->type) {
+    case ELM_RESISTOR:
+        fmt_value(e->params[0], "\xCE\xA9", buf, n);   /* Ω в UTF-8 */
+        break;
+    case ELM_VOLTAGE_DC:
+    case ELM_VOLTAGE_SINE: {
+        double v = e->volts[0] - e->volts[1];
+        fmt_value(v, "V", buf, n);
+        break;
+    }
+    case ELM_CAPACITOR:
+        fmt_value(e->params[0], "F", buf, n);
+        break;
+    case ELM_INDUCTOR:
+        fmt_value(e->params[0], "H", buf, n);
+        break;
+    case ELM_DIODE:
+    case ELM_TRANSISTOR: {
+        double v = e->volts[0] - e->volts[1];
+        fmt_value(v, "V", buf, n);
+        break;
+    }
+    default:
+        break;
     }
 }
