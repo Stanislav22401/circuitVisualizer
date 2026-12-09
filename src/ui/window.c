@@ -530,8 +530,18 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
         return 0;
 
-    case WM_ERASEBKGND:
+    case WM_ERASEBKGND: {
+        /* Стираем фон кистью класса. Возвращать 1 нельзя: toolbar с
+         * TBSTYLE_FLAT берёт фон у родителя, и без стирания подсветка
+         * кнопки при уходе мыши остаётся («залипает»). Мерцание при этом
+         * не возникает — двойная буферизация в render_scene всё равно
+         * закрашивает всю область схемы. */
+        HDC hdc = (HDC)wParam;
+        RECT rc;
+        GetClientRect(hWnd, &rc);
+        FillRect(hdc, &rc, (HBRUSH)(COLOR_WINDOW + 1));
         return 1;
+    }
 
     /* ---------------- Мышь ---------------- */
 
