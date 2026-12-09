@@ -15,10 +15,12 @@
 #include "core/gfx.h"
 #include "core/editor.h"
 #include "core/serialize.h"
+#include "core/scope.h"
 #include "core/elements/elements.h"
 #include "render/gfx_gdi.h"
 #include "render/scene.h"
 #include "io/file.h"
+#include "ui/scope.h"
 
 /* Панель палитры (кнопки выбора компонента). */
 #define PALETTE_H 40
@@ -53,6 +55,9 @@ typedef struct AppState {
     unsigned long frame; /* счётчик кадров */
 
     Document doc;        /* текущий документ (путь + флаг изменений) */
+
+    Scope *scope;        /* модель осциллографа */
+    HWND   hScope;       /* окно осциллографа */
 } AppState;
 
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -94,6 +99,17 @@ static void rebuild(AppState *st, HWND hWnd)
     st->view.scale = st->ed->scale;
     st->view.originX = st->ed->originX;
     st->view.originY = st->ed->originY;
+
+    /* Удаляем из осциллографа каналы, чьи элементы больше не в схеме. */
+    for (int c = st->scope->channelCount - 1; c >= 0; c--) {
+        CircuitElm *ce = st->scope->ch[c].elm;
+        int found = 0;
+        for (int i = 0; i < st->sim->elmCount; i++)
+            if (st->sim->elms[i] == ce) { found = 1; break; }
+        if (!found)
+            scope_remove_channel(st->scope, c);
+    }
+
     /* Схема изменилась — документ «грязный». */
     st->doc.modified = 1;
     file_update_title(hWnd, &st->doc);
@@ -338,11 +354,14 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         st->iterPerFrame = 1;
         st->showDots = 1;
         st->showCurrent = 0;
+        st->scope = scope_create();
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
-        create_palette(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
-        create_toolbar(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
-        create_status(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
+        HINSTANCE hInst = ((LPCREATESTRUCTW)lParam)->hInstance;
+        create_palette(hWnd, hInst, st);
+        create_toolbar(hWnd, hInst, st);
+        create_status(hWnd, hInst, st);
+        scope_window_register(hInst);
         SetTimer(hWnd, TIMER_SIMULATION, 16, NULL);   /* ~60 FPS */
         file_update_title(hWnd, &st->doc);
         update_status(st);
@@ -352,14 +371,17 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
     /* Кадр симуляции: несколько шагов расчёта + обновление анимации. */
     case WM_TIMER:
         if (st && st->running) {
-            for (int i = 0; i < st->iterPerFrame; i++)
+            for (int i = 0; i < st->iterPerFrame; i++) {
                 run_circuit(st->sim);
+                scope_sample(st->scope);
+            }
             /* Обновляем фазу точек тока у всех элементов. */
             for (int i = 0; i < st->sim->elmCount; i++)
                 elm_update_dot_count(st->sim->elms[i], st->running);
             st->frame++;
             if ((st->frame % 15) == 0)
                 update_status(st);
+            scope_window_refresh(st->hScope);
             InvalidateRect(hWnd, NULL, FALSE);
         }
         return 0;
@@ -627,6 +649,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 if (st->sim->elms[i]->reset)
                     st->sim->elms[i]->reset(st->sim->elms[i]);
             st->sim->t = 0;
+            scope_clear(st->scope);
             analyze_circuit(st->sim);
             stamp_circuit(st->sim);
             InvalidateRect(hWnd, NULL, FALSE);
@@ -668,6 +691,46 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             st->view.originX = st->ed->originX;
             st->view.originY = st->ed->originY;
             InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_VIEW_SCOPE:
+            /* Показать окно осциллографа; при первом открытии добавить
+             * каналы для всех выделенных элементов. */
+            if (!st->hScope)
+                st->hScope = scope_window_create(
+                    GetModuleHandleW(NULL), hWnd, st->scope);
+            if (st->ed->selCount > 0) {
+                for (int i = 0; i < st->ed->selCount; i++) {
+                    CircuitElm *e = st->sim->elms[st->ed->selection[i]];
+                    scope_add_channel(st->scope, e, SCOPE_VOLTAGE);
+                }
+            }
+            if (st->hScope) {
+                ShowWindow(st->hScope, SW_SHOW);
+                SetForegroundWindow(st->hScope);
+            }
+            break;
+        case IDM_SCOPE_ADDV:
+        case IDM_SCOPE_ADDI: {
+            int sig = (id == IDM_SCOPE_ADDI) ? SCOPE_CURRENT : SCOPE_VOLTAGE;
+            for (int i = 0; i < st->ed->selCount; i++) {
+                CircuitElm *e = st->sim->elms[st->ed->selection[i]];
+                scope_add_channel(st->scope, e, sig);
+            }
+            if (st->hScope)
+                InvalidateRect(st->hScope, NULL, FALSE);
+            break;
+        }
+        case IDM_SCOPE_CLEAR:
+            scope_clear(st->scope);
+            if (st->hScope)
+                InvalidateRect(st->hScope, NULL, FALSE);
+            break;
+        case IDM_SCOPE_REMOVE:
+            /* Удалить все каналы (простая очистка списка). */
+            while (st->scope->channelCount > 0)
+                scope_remove_channel(st->scope, 0);
+            if (st->hScope)
+                InvalidateRect(st->hScope, NULL, FALSE);
             break;
 
         /* Меню «Файл». */
@@ -767,6 +830,9 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
     case WM_DESTROY:
         KillTimer(hWnd, TIMER_SIMULATION);
         if (st) {
+            if (st->hScope)
+                DestroyWindow(st->hScope);
+            scope_destroy(st->scope);
             editor_destroy(st->ed);
             sim_destroy(st->sim);
             free(st);
