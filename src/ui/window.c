@@ -19,6 +19,7 @@
 #include "core/elements/elements.h"
 #include "render/gfx_gdi.h"
 #include "render/scene.h"
+#include "render/icons.h"
 #include "io/file.h"
 #include "ui/scope.h"
 
@@ -38,6 +39,7 @@ typedef struct AppState {
 
     HWND hToolbar;       /* панель инструментов (ToolbarWindow32) */
     int  toolbarH;       /* высота панели инструментов */
+    HIMAGELIST hToolbarIml; /* список изображений кнопок */
     HWND hStatus;        /* строка состояния */
 
     int  spaceDown;      /* пробел зажат (панорамирование) */
@@ -59,18 +61,25 @@ typedef struct AppState {
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 static void update_status(AppState *st);
 
-/* Типы палитры (порядок кнопок). */
-static const struct { int type; const wchar_t *label; } g_palette[] = {
-    { ELM_RESISTOR,     L"R"  },
-    { ELM_WIRE,         L"W"  },
-    { ELM_GROUND,       L"G"  },
-    { ELM_VOLTAGE_DC,   L"V"  },
-    { ELM_VOLTAGE_SINE, L"~"  },
-    { ELM_CAPACITOR,    L"C"  },
-    { ELM_INDUCTOR,     L"L"  },
-    { ELM_SWITCH,       L"S"  },
-    { ELM_DIODE,        L"D"  },
-    { ELM_TRANSISTOR,   L"T"  },
+/* Типы палитры (порядок кнопок) + иконка компонента. */
+static const struct { int type; const wchar_t *label; int icon; } g_palette[] = {
+    { ELM_RESISTOR,     L"R",  IDR_ICON_ELM_RESISTOR     },
+    { ELM_WIRE,         L"W",  IDR_ICON_ELM_WIRE         },
+    { ELM_GROUND,       L"G",  IDR_ICON_ELM_GROUND       },
+    { ELM_VOLTAGE_DC,   L"V",  IDR_ICON_ELM_VOLTAGE_DC   },
+    { ELM_VOLTAGE_SINE, L"~",  IDR_ICON_ELM_VOLTAGE_SINE },
+    { ELM_CAPACITOR,    L"C",  IDR_ICON_ELM_CAPACITOR    },
+    { ELM_INDUCTOR,     L"L",  IDR_ICON_ELM_INDUCTOR     },
+    { ELM_SWITCH,       L"S",  IDR_ICON_ELM_SWITCH       },
+    { ELM_DIODE,        L"D",  IDR_ICON_ELM_DIODE        },
+    { ELM_TRANSISTOR,   L"T",  IDR_ICON_ELM_TRANSISTOR   },
+};
+
+/* Полные названия компонентов для подсказок. */
+static const wchar_t *g_paletteNames[] = {
+    L"Резистор", L"Провод", L"Земля", L"Источник DC",
+    L"Источник синуса", L"Конденсатор", L"Катушка индуктивности",
+    L"Выключатель", L"Диод", L"Транзистор",
 };
 
 /* Преобразование экранных координат в мировые. */
@@ -222,27 +231,33 @@ static void do_save(AppState *st, HWND hWnd, int saveAs)
  * палитрой и с командами меню). */
 #define IDTB_BASE 100
 
+/* Размер иконок кнопок toolbar. */
+#define TOOLBAR_ICON_SIZE 24
+
 static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
 {
-    /* Команды работы с программой (с разделителями). */
-    static const struct { int cmd; const wchar_t *label; } cmds[] = {
-        { IDM_FILE_NEW,      L"Новый" },
-        { IDM_FILE_OPEN,     L"Открыть" },
-        { IDM_FILE_SAVE,     L"Сохранить" },
-        { 0, NULL },                       /* разделитель */
-        { IDM_EDIT_UNDO,     L"Отменить" },
-        { IDM_EDIT_REDO,     L"Повторить" },
-        { 0, NULL },
-        { IDM_SIM_RUN,       L"Запуск/Стоп" },
-        { IDM_SIM_RESET,     L"Сброс" },
-        { 0, NULL },
-        { IDM_VIEW_ZOOMIN,   L"+" },
-        { IDM_VIEW_ZOOMOUT,  L"-" },
-        { IDM_VIEW_GRID,     L"Сетка" },
-        { IDM_VIEW_VALUES,   L"Значения" },
-        { IDM_VIEW_CURRENTS, L"Токи" },
-        { 0, NULL },
-        { IDM_VIEW_SCOPE,    L"Осциллограф" },
+    /* Команды работы с программой (icon = ID ресурса иконки,
+     * 0 у разделителя). */
+    static const struct { int cmd; const wchar_t *label; int icon; } cmds[] = {
+        { IDM_FILE_NEW,      L"Новый",       IDR_ICON_DOC_NEW },
+        { IDM_FILE_OPEN,     L"Открыть",     IDR_ICON_FOLDER },
+        { IDM_FILE_SAVE,     L"Сохранить",   IDR_ICON_FLOPPY },
+        { 0, NULL, 0 },                       /* разделитель */
+        { IDM_EDIT_UNDO,     L"Отменить",    IDR_ICON_CCW },
+        { IDM_EDIT_REDO,     L"Повторить",   IDR_ICON_CW },
+        { IDM_EDIT_COPY,     L"Копировать",  IDR_ICON_COPY },
+        { IDM_EDIT_PASTE,    L"Вставить",    IDR_ICON_PASTE },
+        { 0, NULL, 0 },
+        { IDM_SIM_RUN,       L"Запуск/Стоп", IDR_ICON_PLAY },
+        { IDM_SIM_RESET,     L"Сброс",       IDR_ICON_BACK_IN_TIME },
+        { 0, NULL, 0 },
+        { IDM_VIEW_ZOOMIN,   L"Приблизить",  IDR_ICON_ZOOM_IN },
+        { IDM_VIEW_ZOOMOUT,  L"Отдалить",    IDR_ICON_ZOOM_OUT },
+        { IDM_VIEW_GRID,     L"Сетка",       IDR_ICON_LINES },
+        { IDM_VIEW_VALUES,   L"Значения",    IDR_ICON_SEARCH },
+        { IDM_VIEW_CURRENTS, L"Токи",        IDR_ICON_MAGIC },
+        { 0, NULL, 0 },
+        { IDM_VIEW_SCOPE,    L"Осциллограф", IDR_ICON_TARGET },
     };
 
     st->hToolbar = CreateWindowExW(
@@ -254,22 +269,50 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
         return;
 
     SendMessageW(st->hToolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+    SendMessageW(st->hToolbar, TB_SETBITMAPSIZE, 0,
+                 MAKELONG(TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE));
 
-    /* Кнопки компонентов палитры (тип компонента как команда). */
+    /* Собираем список изображений: сначала иконки палитры, затем команды. */
     int np = (int)(sizeof(g_palette) / sizeof(g_palette[0]));
     st->paletteCount = np;
+    int nc = (int)(sizeof(cmds) / sizeof(cmds[0]));
 
-    int total = np + 1 /* разделитель */ +
-                (int)(sizeof(cmds) / sizeof(cmds[0]));
+    int *iconIds = (int *)calloc((size_t)(np + nc), sizeof(int));
+    int iconCount = 0;
+    /* Индекс изображения для каждой палитры/команды. */
+    int *paletteImg = (int *)calloc((size_t)np, sizeof(int));
+    int *cmdImg = (int *)calloc((size_t)nc, sizeof(int));
+
+    for (int i = 0; i < np; i++) {
+        iconIds[iconCount] = g_palette[i].icon;
+        paletteImg[i] = iconCount++;
+    }
+    for (int i = 0; i < nc; i++) {
+        if (cmds[i].icon) {
+            iconIds[iconCount] = cmds[i].icon;
+            cmdImg[i] = iconCount++;
+        } else {
+            cmdImg[i] = -1;
+        }
+    }
+
+    st->hToolbarIml = icons_create_imagelist(hInst, iconIds, iconCount,
+                                             TOOLBAR_ICON_SIZE);
+    free(iconIds);
+    if (st->hToolbarIml)
+        SendMessageW(st->hToolbar, TB_SETIMAGELIST, 0,
+                     (LPARAM)st->hToolbarIml);
+
+    int total = np + 1 /* разделитель */ + nc;
     TBBUTTON *btns = (TBBUTTON *)calloc((size_t)total, sizeof(TBBUTTON));
     int n = 0;
 
     for (int i = 0; i < np; i++) {
-        btns[n].iBitmap = I_IMAGENONE;
+        btns[n].iBitmap = paletteImg[i];
         btns[n].idCommand = ID_PALETTE_BASE + i;
         btns[n].fsState = TBSTATE_ENABLED;
-        btns[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
-        btns[n].iString = (INT_PTR)g_palette[i].label;
+        btns[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE;   /* только иконка */
+        btns[n].iString = 0;             /* текст даём через подсказку */
         n++;
     }
 
@@ -277,13 +320,13 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
     btns[n].fsStyle = BTNS_SEP;
     n++;
 
-    for (unsigned i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+    for (int i = 0; i < nc; i++) {
         if (cmds[i].label == NULL) {
             btns[n].fsStyle = BTNS_SEP;
             n++;
             continue;
         }
-        btns[n].iBitmap = I_IMAGENONE;
+        btns[n].iBitmap = cmdImg[i];
         btns[n].idCommand = cmds[i].cmd;
         btns[n].fsState = TBSTATE_ENABLED;
         btns[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
@@ -293,10 +336,10 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
 
     SendMessageW(st->hToolbar, TB_ADDBUTTONSW, (WPARAM)n, (LPARAM)btns);
     free(btns);
+    free(paletteImg);
+    free(cmdImg);
 
     /* Раскладываем по ширине окна и запоминаем высоту. */
-    RECT cr;
-    GetClientRect(hWnd, &cr);
     SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
     SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
     RECT tr;
@@ -424,6 +467,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
         HINSTANCE hInst = ((LPCREATESTRUCTW)lParam)->hInstance;
+        icons_init();
         create_toolbar(hWnd, hInst, st);
         create_status(hWnd, hInst, st);
         scope_window_register(hInst);
@@ -689,6 +733,23 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             st->spaceDown = 0;
         return 0;
 
+    /* Подсказки для кнопок палитры (у них нет текста). */
+    case WM_NOTIFY: {
+        NMHDR *hdr = (NMHDR *)lParam;
+        if (st && hdr->code == TBN_GETINFOTIPW) {
+            NMTBGETINFOTIPW *tip = (NMTBGETINFOTIPW *)lParam;
+            int id = tip->iItem;
+            if (id >= ID_PALETTE_BASE &&
+                id < ID_PALETTE_BASE + st->paletteCount) {
+                const wchar_t *name =
+                    g_paletteNames[id - ID_PALETTE_BASE];
+                wcsncpy(tip->pszText, name, (size_t)(tip->cchTextMax - 1));
+                tip->pszText[tip->cchTextMax - 1] = L'\0';
+            }
+        }
+        return 0;
+    }
+
     /* ---------------- Палитра ---------------- */
 
     case WM_COMMAND: {
@@ -898,12 +959,15 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         if (st) {
             if (st->hScope)
                 DestroyWindow(st->hScope);
+            if (st->hToolbarIml)
+                ImageList_Destroy(st->hToolbarIml);
             scope_destroy(st->scope);
             editor_destroy(st->ed);
             sim_destroy(st->sim);
             free(st);
             SetWindowLongPtrW(hWnd, GWLP_USERDATA, 0);
         }
+        icons_shutdown();
         PostQuitMessage(0);
         return 0;
 
