@@ -31,7 +31,11 @@
 static void voltage_set_points(CircuitElm *e)
 {
     elm_base_set_points(e);
-    elm_calc_leads(e, 16);
+    int wf = (int)e->params[VF_WAVEFORM];
+    /* Для DC (батарея) пластины ставятся близко друг к другу — как в
+     * circuitjs1 (calcLeads(8)); для круговых форм «усы» доходят до края
+     * окружности (calcLeads(circleSize*2), circleSize = 17). */
+    elm_calc_leads(e, wf == WF_DC ? 8 : 34);
     elm_set_bbox(e, 17);
 }
 
@@ -45,11 +49,19 @@ static void voltage_draw(CircuitElm *e, Gfx *g)
     elm_interp_point(e->lead1, e->lead2, &mid, 0.5);
 
     if (wf == WF_DC) {
-        /* Две параллельные пластины. */
+        /* Символ батареи: короткая пластина у lead1, длинная — у lead2.
+         * Обе перпендикулярны оси элемента, поэтому наклоняются вместе
+         * с ним (аналог interpPoint2 в circuitjs1). */
+        Point ps1, ps2;
         g->setColor(g, elm_voltage_color(e->volts[0]));
-        gfx_draw_thick_line(g, mid.x - 4, mid.y - 10, mid.x - 4, mid.y + 10);
+        elm_interp_point_g(e->lead1, e->lead2, &ps1, 0, 10);
+        elm_interp_point_g(e->lead1, e->lead2, &ps2, 0, -10);
+        gfx_draw_thick_line(g, ps1.x, ps1.y, ps2.x, ps2.y);
+
         g->setColor(g, elm_voltage_color(e->volts[1]));
-        gfx_draw_thick_line(g, mid.x + 4, mid.y - 10, mid.x + 4, mid.y + 10);
+        elm_interp_point_g(e->lead1, e->lead2, &ps1, 1, 16);
+        elm_interp_point_g(e->lead1, e->lead2, &ps2, 1, -16);
+        gfx_draw_thick_line(g, ps1.x, ps1.y, ps2.x, ps2.y);
     } else {
         /* Окружность с волной. */
         g->setColor(g, GFX_GRAY);
