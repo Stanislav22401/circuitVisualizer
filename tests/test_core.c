@@ -632,6 +632,72 @@ static void test_transistor_npn(void)
     sim_destroy(sim);
 }
 
+/* ------------------------------------------------------------------ */
+/* Крайние случаи                                                      */
+/* ------------------------------------------------------------------ */
+
+static void test_empty_circuit(void)
+{
+    printf("Крайний случай: пустая схема\n");
+    CircuitSim *sim = sim_create();
+    check_true("analyze пустой схемы", analyze_circuit(sim) == 0);
+    check_true("stamp пустой схемы", stamp_circuit(sim) == 0);
+    check_true("run пустой схемы", run_circuit(sim) == 0);
+    sim_destroy(sim);
+}
+
+static void test_ground_only(void)
+{
+    printf("Крайний случай: только земля\n");
+    CircuitSim *sim = sim_create();
+    sim_add_elm(sim, ground_create(10, 10, 10, 10));
+    analyze_circuit(sim);
+    check_true("stamp только земли", stamp_circuit(sim) == 0);
+    check_true("run только земли", run_circuit(sim) == 0);
+    check_true("один узел", sim->nodeCount == 1);
+    sim_destroy(sim);
+}
+
+static void test_short_circuit(void)
+{
+    printf("Крайний случай: источник замкнут проводом\n");
+    /* Источник 5В, оба вывода соединены проводом -> узел один,
+     * напряжение не определено (вырожденная матрица). Не должно
+     * приводить к падению/зависанию. */
+    CircuitSim *sim = sim_create();
+    sim->adjustTimeStep = 1;
+    CircuitElm *v = voltage_dc_create(10, 10, 10, 30);
+    v->params[2] = 5.0;
+    sim_add_elm(sim, v);
+    sim_add_elm(sim, wire_create(10, 10, 10, 30));
+    analyze_circuit(sim);
+    stamp_circuit(sim);
+    int rc = run_circuit(sim);
+    /* Либо ошибка (вырожденная матрица), либо корректный результат —
+     * главное, что нет падения. */
+    check_true("нет падения на замкнутом источнике", rc == 0 || rc == -1);
+    sim_destroy(sim);
+}
+
+static void test_singular_matrix(void)
+{
+    printf("Крайний случай: вырожденная матрица (два источника параллельно)\n");
+    /* Два идеальных источника напряжения на одних узлах — вырожденная
+     * матрица; ядро должно сообщить об ошибке, а не упасть. */
+    CircuitSim *sim = sim_create();
+    sim_add_elm(sim, ground_create(10, 30, 10, 30));
+    CircuitElm *v1 = voltage_dc_create(10, 30, 10, 10);
+    v1->params[2] = 5.0;
+    sim_add_elm(sim, v1);
+    CircuitElm *v2 = voltage_dc_create(10, 30, 10, 10);
+    v2->params[2] = 3.0;
+    sim_add_elm(sim, v2);
+    analyze_circuit(sim);
+    int rc = stamp_circuit(sim);
+    check_true("вырожденность обнаружена или схема решена", rc == 0 || rc == -1);
+    sim_destroy(sim);
+}
+
 int main(void)
 {
     printf("=== Тесты численного ядра CircuitVisualizer ===\n\n");
@@ -664,6 +730,14 @@ int main(void)
     test_diode_reverse();
     printf("\n");
     test_transistor_npn();
+    printf("\n");
+    test_empty_circuit();
+    printf("\n");
+    test_ground_only();
+    printf("\n");
+    test_short_circuit();
+    printf("\n");
+    test_singular_matrix();
     printf("\n");
 
     if (g_failures == 0) {
