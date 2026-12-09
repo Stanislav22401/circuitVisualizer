@@ -22,10 +22,7 @@
 #include "io/file.h"
 #include "ui/scope.h"
 
-/* Панель палитры (кнопки выбора компонента). */
-#define PALETTE_H 40
-#define TOOLBAR_H 30
-#define CONTENT_TOP (PALETTE_H + TOOLBAR_H)
+/* Панель инструментов (common control). Высота вычисляется в рантайме. */
 
 /* Идентификаторы команд палитры. */
 #define ID_PALETTE_BASE 3000
@@ -37,11 +34,10 @@ typedef struct AppState {
     SceneView   view;
     int         clientW, clientH;
 
-    /* Панель инструментов палитры. */
-    HWND palette[16];
-    int  paletteCount;
+    int  paletteCount;   /* число кнопок палитры (диапазон ID) */
 
-    HWND hToolbar;       /* панель инструментов (действия) */
+    HWND hToolbar;       /* панель инструментов (ToolbarWindow32) */
+    int  toolbarH;       /* высота панели инструментов */
     HWND hStatus;        /* строка состояния */
 
     int  spaceDown;      /* пробел зажат (панорамирование) */
@@ -97,7 +93,7 @@ static void invalidate_canvas(AppState *st, HWND hWnd)
 {
     RECT rc;
     GetClientRect(hWnd, &rc);
-    rc.top = CONTENT_TOP;
+    rc.top = st->toolbarH;
     if (st->hStatus) {
         RECT sr;
         GetWindowRect(st->hStatus, &sr);
@@ -219,46 +215,105 @@ static void do_save(AppState *st, HWND hWnd, int saveAs)
 }
 
 /* ------------------------------------------------------------------ */
-/* Панель палитры                                                      */
+/* Панель инструментов (common control ToolbarWindow32)                */
 /* ------------------------------------------------------------------ */
 
-static void create_palette(HWND hWnd, HINSTANCE hInst, AppState *st)
-{
-    int n = (int)(sizeof(g_palette) / sizeof(g_palette[0]));
-    st->paletteCount = n;
-    int bw = 44;
-    for (int i = 0; i < n; i++) {
-        st->palette[i] = CreateWindowW(
-            L"BUTTON", g_palette[i].label,
-            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_PUSHBUTTON,
-            i * bw, 2, bw - 2, PALETTE_H - 4,
-            hWnd, (HMENU)(INT_PTR)(ID_PALETTE_BASE + i), hInst, NULL);
-    }
-}
+/* Смещение ID кнопок команд в панели (чтобы не конфликтовать с
+ * палитрой и с командами меню). */
+#define IDTB_BASE 100
 
-/* Панель инструментов действий (кнопки-команды). */
 static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
 {
-    static const struct { int cmd; const wchar_t *label; } btns[] = {
-        { IDM_SIM_RUN,       L"▶/■" },
-        { IDM_SIM_RESET,     L"Сброс" },
+    /* Команды работы с программой (с разделителями). */
+    static const struct { int cmd; const wchar_t *label; } cmds[] = {
+        { IDM_FILE_NEW,      L"Новый" },
         { IDM_FILE_OPEN,     L"Открыть" },
         { IDM_FILE_SAVE,     L"Сохранить" },
+        { 0, NULL },                       /* разделитель */
+        { IDM_EDIT_UNDO,     L"Отменить" },
+        { IDM_EDIT_REDO,     L"Повторить" },
+        { 0, NULL },
+        { IDM_SIM_RUN,       L"Запуск/Стоп" },
+        { IDM_SIM_RESET,     L"Сброс" },
+        { 0, NULL },
         { IDM_VIEW_ZOOMIN,   L"+" },
         { IDM_VIEW_ZOOMOUT,  L"-" },
         { IDM_VIEW_GRID,     L"Сетка" },
+        { IDM_VIEW_VALUES,   L"Значения" },
+        { IDM_VIEW_CURRENTS, L"Токи" },
+        { 0, NULL },
+        { IDM_VIEW_SCOPE,    L"Осциллограф" },
     };
-    int n = (int)(sizeof(btns) / sizeof(btns[0]));
-    int x = 4;
-    for (int i = 0; i < n; i++) {
-        int w = 70;
-        st->hToolbar = CreateWindowW(L"BUTTON", btns[i].label,
-            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_PUSHBUTTON,
-            x, PALETTE_H + 2, w, TOOLBAR_H - 4, hWnd,
-            (HMENU)(INT_PTR)btns[i].cmd, hInst, NULL);
-        x += w + 2;
+
+    st->hToolbar = CreateWindowExW(
+        0, TOOLBARCLASSNAMEW, NULL,
+        WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST |
+        TBSTYLE_WRAPABLE | TBSTYLE_TOOLTIPS | CCS_NODIVIDER,
+        0, 0, 0, 0, hWnd, (HMENU)IDC_TOOLBAR, hInst, NULL);
+    if (!st->hToolbar)
+        return;
+
+    SendMessageW(st->hToolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+
+    /* Кнопки компонентов палитры (тип компонента как команда). */
+    int np = (int)(sizeof(g_palette) / sizeof(g_palette[0]));
+    st->paletteCount = np;
+
+    int total = np + 1 /* разделитель */ +
+                (int)(sizeof(cmds) / sizeof(cmds[0]));
+    TBBUTTON *btns = (TBBUTTON *)calloc((size_t)total, sizeof(TBBUTTON));
+    int n = 0;
+
+    for (int i = 0; i < np; i++) {
+        btns[n].iBitmap = I_IMAGENONE;
+        btns[n].idCommand = ID_PALETTE_BASE + i;
+        btns[n].fsState = TBSTATE_ENABLED;
+        btns[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
+        btns[n].iString = (INT_PTR)g_palette[i].label;
+        n++;
     }
-    (void)st->hToolbar;
+
+    /* Разделитель между палитрой и командами. */
+    btns[n].fsStyle = BTNS_SEP;
+    n++;
+
+    for (unsigned i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+        if (cmds[i].label == NULL) {
+            btns[n].fsStyle = BTNS_SEP;
+            n++;
+            continue;
+        }
+        btns[n].iBitmap = I_IMAGENONE;
+        btns[n].idCommand = cmds[i].cmd;
+        btns[n].fsState = TBSTATE_ENABLED;
+        btns[n].fsStyle = BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT;
+        btns[n].iString = (INT_PTR)cmds[i].label;
+        n++;
+    }
+
+    SendMessageW(st->hToolbar, TB_ADDBUTTONSW, (WPARAM)n, (LPARAM)btns);
+    free(btns);
+
+    /* Раскладываем по ширине окна и запоминаем высоту. */
+    RECT cr;
+    GetClientRect(hWnd, &cr);
+    SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
+    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
+    RECT tr;
+    GetWindowRect(st->hToolbar, &tr);
+    st->toolbarH = tr.bottom - tr.top;
+}
+
+/* Пересчитать высоту toolbar (при переносе на несколько строк). */
+static void toolbar_relayout(AppState *st)
+{
+    if (!st->hToolbar)
+        return;
+    SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
+    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
+    RECT tr;
+    GetWindowRect(st->hToolbar, &tr);
+    st->toolbarH = tr.bottom - tr.top;
 }
 
 /* Строка состояния. */
@@ -306,7 +361,7 @@ static void render_scene(HDC hdc, AppState *st)
     g->colorByCurrent = st->showCurrent;
 
     int wx0 = (int)((0 - g->originX) / scale);
-    int wy0 = (int)((CONTENT_TOP - g->originY) / scale);
+    int wy0 = (int)((st->toolbarH - g->originY) / scale);
     int wx1 = (int)((st->clientW - g->originX) / scale);
     int wy1 = (int)((st->clientH - g->originY) / scale);
 
@@ -369,7 +424,6 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
         HINSTANCE hInst = ((LPCREATESTRUCTW)lParam)->hInstance;
-        create_palette(hWnd, hInst, st);
         create_toolbar(hWnd, hInst, st);
         create_status(hWnd, hInst, st);
         scope_window_register(hInst);
@@ -426,6 +480,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         if (st) {
             st->clientW = LOWORD(lParam);
             st->clientH = HIWORD(lParam);
+            toolbar_relayout(st);
             if (st->hStatus)
                 SendMessageW(st->hStatus, WM_SIZE, 0, 0);
         }
