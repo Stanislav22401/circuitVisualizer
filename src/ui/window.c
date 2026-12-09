@@ -90,6 +90,21 @@ static int snap(int v, int step)
     return ((v + step / 2) / step) * step;
 }
 
+/* Инвалидировать только область схемы (между тулбаром и статус-баром),
+ * чтобы не перерисовывать кнопки и строку состояния — иначе мерцание. */
+static void invalidate_canvas(AppState *st, HWND hWnd)
+{
+    RECT rc;
+    GetClientRect(hWnd, &rc);
+    rc.top = CONTENT_TOP;
+    if (st->hStatus) {
+        RECT sr;
+        GetWindowRect(st->hStatus, &sr);
+        rc.bottom -= (sr.bottom - sr.top);
+    }
+    InvalidateRect(hWnd, &rc, FALSE);
+}
+
 /* Пересобрать и пересчитать схему после изменения. */
 static void rebuild(AppState *st, HWND hWnd)
 {
@@ -103,7 +118,7 @@ static void rebuild(AppState *st, HWND hWnd)
     /* Схема изменилась — документ «грязный». */
     st->doc.modified = 1;
     file_update_title(hWnd, &st->doc);
-    InvalidateRect(hWnd, NULL, FALSE);
+    invalidate_canvas(st, hWnd);
 }
 
 /* ------------------------------------------------------------------ */
@@ -160,7 +175,7 @@ static void do_new(AppState *st, HWND hWnd)
     st->doc.modified = 0;
     reset_simulation(st);
     file_update_title(hWnd, &st->doc);
-    InvalidateRect(hWnd, NULL, FALSE);
+    invalidate_canvas(st, hWnd);
 }
 
 /* Действие «Файл → Открыть». */
@@ -184,7 +199,7 @@ static void do_open(AppState *st, HWND hWnd)
     reset_simulation(st);
     file_update_title(hWnd, &st->doc);
     update_status(st);
-    InvalidateRect(hWnd, NULL, FALSE);
+    invalidate_canvas(st, hWnd);
 }
 
 /* Действие «Файл → Сохранить» (при отсутствии пути — «Сохранить как»). */
@@ -214,7 +229,7 @@ static void create_palette(HWND hWnd, HINSTANCE hInst, AppState *st)
     for (int i = 0; i < n; i++) {
         st->palette[i] = CreateWindowW(
             L"BUTTON", g_palette[i].label,
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_PUSHBUTTON,
             i * bw, 2, bw - 2, PALETTE_H - 4,
             hWnd, (HMENU)(INT_PTR)(ID_PALETTE_BASE + i), hInst, NULL);
     }
@@ -237,7 +252,7 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
     for (int i = 0; i < n; i++) {
         int w = 70;
         st->hToolbar = CreateWindowW(L"BUTTON", btns[i].label,
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_PUSHBUTTON,
             x, PALETTE_H + 2, w, TOOLBAR_H - 4, hWnd,
             (HMENU)(INT_PTR)btns[i].cmd, hInst, NULL);
         x += w + 2;
@@ -373,7 +388,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             if ((st->frame % 15) == 0)
                 update_status(st);
             scope_window_refresh(st->hScope);
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
         }
         return 0;
 
@@ -431,7 +446,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 if (editor_add_click(st->ed, wx, wy))
                     rebuild(st, hWnd);
                 else
-                    InvalidateRect(hWnd, NULL, FALSE);
+                    invalidate_canvas(st, hWnd);
                 break;
             }
 
@@ -449,7 +464,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             } else if (!ctrl) {
                 editor_clear_selection(st->ed);
             }
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
         }
         return 0;
 
@@ -491,7 +506,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             if (st->ed->adding) {
                 editor_add_move(st->ed,
                                 snap(wx, GRID_STEP), snap(wy, GRID_STEP));
-                InvalidateRect(hWnd, NULL, FALSE);
+                invalidate_canvas(st, hWnd);
                 break;
             }
 
@@ -547,7 +562,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             st->view.scale = st->ed->scale;
             st->view.originX = st->ed->originX;
             st->view.originY = st->ed->originY;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
         }
         return 0;
 
@@ -577,12 +592,12 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             break;
         case 'H':
             st->view.showValues = !st->view.showValues;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case VK_ESCAPE:
             editor_cancel_add(st->ed);
             editor_clear_selection(st->ed);
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         default:
             /* Ctrl+Z / Ctrl+Y / Ctrl+C / Ctrl+V / Ctrl+A. */
@@ -602,7 +617,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                     break;
                 }
                 case 'A': editor_select_all(st->ed);
-                          InvalidateRect(hWnd, NULL, FALSE); break;
+                          invalidate_canvas(st, hWnd); break;
                 }
             }
             break;
@@ -633,7 +648,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         switch (id) {
         case IDM_SIM_RUN:
             st->running = !st->running;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_SIM_RESET:
             for (int i = 0; i < st->sim->elmCount; i++)
@@ -643,11 +658,11 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             scope_clear(st->scope);
             analyze_circuit(st->sim);
             stamp_circuit(st->sim);
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_SIM_STEP:
             run_circuit(st->sim);
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_SIM_SPEEDUP:
             if (st->iterPerFrame < 64) st->iterPerFrame++;
@@ -659,29 +674,29 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         /* Меню «Вид». */
         case IDM_VIEW_GRID:
             st->view.showGrid = !st->view.showGrid;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_VALUES:
             st->view.showValues = !st->view.showValues;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_CURRENTS:
             st->showCurrent = !st->showCurrent;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_ZOOMIN:
             editor_zoom(st->ed, 1.25, st->clientW / 2, st->clientH / 2);
             st->view.scale = st->ed->scale;
             st->view.originX = st->ed->originX;
             st->view.originY = st->ed->originY;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_ZOOMOUT:
             editor_zoom(st->ed, 0.8, st->clientW / 2, st->clientH / 2);
             st->view.scale = st->ed->scale;
             st->view.originX = st->ed->originX;
             st->view.originY = st->ed->originY;
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_SCOPE:
             /* Показать окно осциллографа; при первом открытии добавить
@@ -787,7 +802,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             break;
         case IDM_EDIT_SELECTALL:
             editor_select_all(st->ed);
-            InvalidateRect(hWnd, NULL, FALSE);
+            invalidate_canvas(st, hWnd);
             break;
         case IDM_EDIT_ROTATE:
             editor_push_undo(st->ed);
@@ -867,7 +882,9 @@ HWND window_create(HINSTANCE hInstance, int nCmdShow)
         0,
         WNDCLASS_MAIN,
         APP_TITLE,
-        WS_OVERLAPPEDWINDOW,
+        /* WS_CLIPCHILDREN: родитель не рисует поверх кнопок и строки
+         * состояния — иначе они мерцают при частой перерисовке. */
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT,
         DEFAULT_WINDOW_W, DEFAULT_WINDOW_H,
         NULL, NULL, hInstance, NULL);
