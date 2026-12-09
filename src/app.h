@@ -52,4 +52,13 @@
 ATOM window_register_class(HINSTANCE hInstance, HICON hIcon, HICON hIconSm);
 HWND window_create(HINSTANCE hInstance, int nCmdShow);
 
+/* ------------------------------------------------------------------ */
+/* UI: диалоги (ui/dialog.c)                                           */
+/* ------------------------------------------------------------------ */
+
+struct CircuitElm;
+int  dialog_edit_param(HWND hWnd, struct CircuitElm *elm, int paramIndex);
+void dialog_about(HWND hWnd);
+void dialog_shortcuts(HWND hWnd);
+
 #endif /* APP_H */
