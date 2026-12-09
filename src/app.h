@@ -28,7 +28,7 @@
 
 #define APP_NAME        L"CircuitVisualizer"
 #define APP_TITLE       L"CircuitVisualizer"
-#define APP_VERSION     L"0.1.0"
+#define APP_VERSION     L"1.0.0"
 
 /* ------------------------------------------------------------------ */
 /* Классы окон                                                         */
