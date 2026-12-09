@@ -50,7 +50,17 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Увеличить\tCtrl++",      IDM_VIEW_ZOOMIN
         MENUITEM "Уменьшить\tCtrl+-",      IDM_VIEW_ZOOMOUT
+        MENUITEM SEPARATOR
         MENUITEM "Осциллограф",            IDM_VIEW_SCOPE
+        POPUP "Осциллограф"
+        BEGIN
+            MENUITEM "Показать окно",          IDM_VIEW_SCOPE
+            MENUITEM "Добавить напряжение",    IDM_SCOPE_ADDV
+            MENUITEM "Добавить ток",           IDM_SCOPE_ADDI
+            MENUITEM SEPARATOR
+            MENUITEM "Очистить данные",        IDM_SCOPE_CLEAR
+            MENUITEM "Удалить каналы",         IDM_SCOPE_REMOVE
+        END
     END
     POPUP "Справка"
     BEGIN

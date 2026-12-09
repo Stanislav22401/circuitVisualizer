@@ -47,6 +47,11 @@
 #define IDM_VIEW_ZOOMOUT    2305
 #define IDM_VIEW_SCOPE      2306
 
+#define IDM_SCOPE_ADDV      2310
+#define IDM_SCOPE_ADDI      2311
+#define IDM_SCOPE_CLEAR     2312
+#define IDM_SCOPE_REMOVE    2313
+
 #define IDM_HELP_ABOUT      2401
 #define IDM_HELP_SHORTCUTS  2402
 
