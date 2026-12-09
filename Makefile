@@ -34,6 +34,7 @@ LDLIBS   := -lgdi32 -lcomdlg32 -lcomctl32 -luser32 -lkernel32 -lole32
 .PHONY: all clean run test
 GFXTESTBIN := build/test_gfx
 EDTESTBIN  := build/test_editor
+SCTESTBIN  := build/test_scope
 
 all: $(TARGET)
 
@@ -50,7 +51,7 @@ $(RES): res/app.rc res/app.ico res/resource.h
 	$(WINDRES) -I res -O coff $< -o $@
 
 clean:
-	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN) $(GFXTESTBIN) $(EDTESTBIN)
+	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN) $(GFXTESTBIN) $(EDTESTBIN) $(SCTESTBIN)
 	@echo "==> Очищено."
 
 run: $(TARGET)
@@ -64,16 +65,19 @@ TESTBIN := build/test_core
 
 CORE_SRCS := src/core/sim.c src/core/lu.c src/core/elm.c src/core/factory.c \
              src/core/gfx.c src/core/editor.c src/core/serialize.c \
+             src/core/scope.c \
              src/render/scene.c \
              $(wildcard src/core/elements/*.c)
 
-test: $(TESTBIN) $(GFXTESTBIN) $(EDTESTBIN)
+test: $(TESTBIN) $(GFXTESTBIN) $(EDTESTBIN) $(SCTESTBIN)
 	@echo "==> Запуск тестов ядра..."
 	@./$(TESTBIN)
 	@echo "==> Запуск тестов графики..."
 	@./$(GFXTESTBIN)
 	@echo "==> Запуск тестов редактора..."
 	@./$(EDTESTBIN)
+	@echo "==> Запуск тестов осциллографа..."
+	@./$(SCTESTBIN)
 
 $(TESTBIN): $(CORE_SRCS) tests/test_core.c
 	@mkdir -p $(dir $@)
@@ -91,3 +95,8 @@ $(EDTESTBIN): $(CORE_SRCS) tests/test_editor.c
 	@mkdir -p $(dir $@)
 	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc -Isrc/render \
 	    $(CORE_SRCS) tests/test_editor.c -o $@ -lm
+
+$(SCTESTBIN): $(CORE_SRCS) tests/test_scope.c
+	@mkdir -p $(dir $@)
+	$(TESTCC) -std=c11 -Wall -Wextra -Isrc/core -Isrc -Isrc/render \
+	    $(CORE_SRCS) tests/test_scope.c -o $@ -lm
