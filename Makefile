@@ -49,7 +49,7 @@ $(OBJDIR)/%.o: %.c
 
 ICONS    := $(wildcard res/icons/*.png)
 
-$(RES): res/app.rc res/app.ico res/resource.h res/icons.rc res/icons.h $(ICONS)
+$(RES): res/app.rc res/app.ico res/app.manifest res/resource.h res/icons.rc res/icons.h $(ICONS)
 	@mkdir -p $(dir $@)
 	$(WINDRES) -I res -O coff res/app.rc -o $@
 
