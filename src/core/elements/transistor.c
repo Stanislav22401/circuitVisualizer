@@ -180,7 +180,7 @@ static void trans_do_step(CircuitElm *e, CircuitSim *sim)
     double ceqbe = pnp * (cc + cb - vbe * (gm + go + gpi) + vbc * go);
     double ceqbc = pnp * (-cc + vbe * (gm + go) - vbc * (gmu + go));
 
-    if (!isfinite(st->ib) || !isfinite(st->ic)) {
+    if (!dbl_finite(st->ib) || !dbl_finite(st->ic)) {
         sim->stopFlag = 1;
         sim->stopMessage = "infinite transistor current";
         return;

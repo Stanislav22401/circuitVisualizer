@@ -164,6 +164,16 @@ int elm_distance(Point a, Point b)
     return (int)(d + 0.5);
 }
 
+int dbl_finite(double v)
+{
+    /* NaN: v != v; бесконечность: |v| больше любого конечного. */
+    if (v != v)
+        return 0;
+    if (v > 1.7976931348623157e308 || v < -1.7976931348623157e308)
+        return 0;
+    return 1;
+}
+
 GfxColor elm_voltage_color(double v)
 {
     /* Диапазон отображения ±5 В, как voltageRange в оригинале. */

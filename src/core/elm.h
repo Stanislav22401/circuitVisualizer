@@ -214,4 +214,7 @@ void elm_param_set(CircuitElm *e, int i, double value);
 int  elm_sign(int x);
 int  elm_distance(Point a, Point b);
 
+/* Конечность числа (без предупреждений о float-конверсии). */
+int  dbl_finite(double v);
+
 #endif /* CV_ELM_H */
