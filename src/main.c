@@ -46,9 +46,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         return 1;
     }
 
-    /* Цикл обработки сообщений. */
+    /* Цикл обработки сообщений с акселераторами. */
+    HACCEL hAccel = LoadAcceleratorsW(hInstance,
+                                      MAKEINTRESOURCEW(IDR_MAINACCEL));
+
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        if (hAccel && TranslateAcceleratorW(hWnd, hAccel, &msg))
+            continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

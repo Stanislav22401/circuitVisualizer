@@ -20,6 +20,8 @@
 
 /* Панель палитры (кнопки выбора компонента). */
 #define PALETTE_H 40
+#define TOOLBAR_H 30
+#define CONTENT_TOP (PALETTE_H + TOOLBAR_H)
 
 /* Идентификаторы команд палитры. */
 #define ID_PALETTE_BASE 3000
@@ -34,6 +36,9 @@ typedef struct AppState {
     /* Панель инструментов палитры. */
     HWND palette[16];
     int  paletteCount;
+
+    HWND hToolbar;       /* панель инструментов (действия) */
+    HWND hStatus;        /* строка состояния */
 
     int  spaceDown;      /* пробел зажат (панорамирование) */
     int  panning;        /* средняя кнопка/пробел + ЛКМ */
@@ -105,6 +110,52 @@ static void create_palette(HWND hWnd, HINSTANCE hInst, AppState *st)
     }
 }
 
+/* Панель инструментов действий (кнопки-команды). */
+static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
+{
+    static const struct { int cmd; const wchar_t *label; } btns[] = {
+        { IDM_SIM_RUN,       L"▶/■" },
+        { IDM_SIM_RESET,     L"Сброс" },
+        { IDM_FILE_OPEN,     L"Открыть" },
+        { IDM_FILE_SAVE,     L"Сохранить" },
+        { IDM_VIEW_ZOOMIN,   L"+" },
+        { IDM_VIEW_ZOOMOUT,  L"-" },
+        { IDM_VIEW_GRID,     L"Сетка" },
+    };
+    int n = (int)(sizeof(btns) / sizeof(btns[0]));
+    int x = 4;
+    for (int i = 0; i < n; i++) {
+        int w = 70;
+        st->hToolbar = CreateWindowW(L"BUTTON", btns[i].label,
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            x, PALETTE_H + 2, w, TOOLBAR_H - 4, hWnd,
+            (HMENU)(INT_PTR)btns[i].cmd, hInst, NULL);
+        x += w + 2;
+    }
+    (void)st->hToolbar;
+}
+
+/* Строка состояния. */
+static void create_status(HWND hWnd, HINSTANCE hInst, AppState *st)
+{
+    (void)hInst;
+    st->hStatus = CreateStatusWindowW(
+        WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP,
+        L"Готово", hWnd, IDC_STATUS);
+}
+
+/* Обновить текст строки состояния. */
+static void update_status(AppState *st)
+{
+    if (!st || !st->hStatus)
+        return;
+    wchar_t buf[128];
+    swprintf(buf, 128, L"%s | шагов/кадр: %d | t = %.6g с | элементов: %d",
+             st->running ? L"▶ работает" : L"■ остановлено",
+             st->iterPerFrame, st->sim->t, st->sim->elmCount);
+    SendMessageW(st->hStatus, SB_SETTEXTW, 0, (LPARAM)buf);
+}
+
 /* ------------------------------------------------------------------ */
 /* Отрисовка                                                           */
 /* ------------------------------------------------------------------ */
@@ -128,7 +179,7 @@ static void render_scene(HDC hdc, AppState *st)
     g->colorByCurrent = st->showCurrent;
 
     int wx0 = (int)((0 - g->originX) / g->scale);
-    int wy0 = (int)((PALETTE_H - g->originY) / g->scale);
+    int wy0 = (int)((CONTENT_TOP - g->originY) / g->scale);
     int wx1 = (int)((st->clientW - g->originX) / g->scale);
     int wy1 = (int)((st->clientH - g->originY) / g->scale);
 
@@ -186,7 +237,10 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
         create_palette(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
+        create_toolbar(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
+        create_status(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
         SetTimer(hWnd, TIMER_SIMULATION, 16, NULL);   /* ~60 FPS */
+        update_status(st);
         return 0;
     }
 
@@ -199,9 +253,27 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             for (int i = 0; i < st->sim->elmCount; i++)
                 elm_update_dot_count(st->sim->elms[i], st->running);
             st->frame++;
+            if ((st->frame % 15) == 0)
+                update_status(st);
             InvalidateRect(hWnd, NULL, FALSE);
         }
         return 0;
+
+    /* Галочки в меню перед показом. */
+    case WM_INITMENUPOPUP: {
+        HMENU hMenu = (HMENU)wParam;
+        if (!st)
+            return 0;
+        CheckMenuItem(hMenu, IDM_VIEW_GRID,
+                      MF_BYCOMMAND | (st->view.showGrid ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(hMenu, IDM_VIEW_VALUES,
+                      MF_BYCOMMAND | (st->view.showValues ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(hMenu, IDM_VIEW_CURRENTS,
+                      MF_BYCOMMAND | (st->showCurrent ? MF_CHECKED : MF_UNCHECKED));
+        CheckMenuItem(hMenu, IDM_SIM_RUN,
+                      MF_BYCOMMAND | (st->running ? MF_CHECKED : MF_UNCHECKED));
+        return 0;
+    }
 
     case WM_PAINT: {
         PAINTSTRUCT ps;
@@ -216,6 +288,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         if (st) {
             st->clientW = LOWORD(lParam);
             st->clientH = HIWORD(lParam);
+            if (st->hStatus)
+                SendMessageW(st->hStatus, WM_SIZE, 0, 0);
         }
         return 0;
 
@@ -258,6 +332,26 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 editor_clear_selection(st->ed);
             }
             InvalidateRect(hWnd, NULL, FALSE);
+        }
+        return 0;
+
+    case WM_LBUTTONDBLCLK:
+        if (!st)
+            break;
+        {
+            int wx, wy;
+            screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+            int idx = sim_find_elm_at(st->sim, wx, wy);
+            if (idx >= 0) {
+                CircuitElm *e = st->sim->elms[idx];
+                int pc = elm_param_count(e);
+                if (pc > 0) {
+                    editor_push_undo(st->ed);
+                    for (int i = 0; i < pc; i++)
+                        dialog_edit_param(hWnd, e, i);
+                    rebuild(st, hWnd);
+                }
+            }
         }
         return 0;
 
@@ -477,12 +571,74 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             sim_clear(st->sim);
             editor_clear_selection(st->ed);
             analyze_circuit(st->sim);
+            update_status(st);
             InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_FILE_OPEN:
+            /* Реализуется на этапе 9 (файловый ввод-вывод). */
+            break;
+        case IDM_FILE_SAVE:
+        case IDM_FILE_SAVEAS:
+            /* Реализуется на этапе 9 (файловый ввод-вывод). */
             break;
         case IDM_FILE_EXIT:
             DestroyWindow(hWnd);
             break;
+
+        /* Меню «Правка». */
+        case IDM_EDIT_UNDO:
+            editor_undo(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case IDM_EDIT_REDO:
+            editor_redo(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case IDM_EDIT_COPY:
+            editor_copy(st->ed);
+            break;
+        case IDM_EDIT_CUT:
+            editor_cut(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case IDM_EDIT_PASTE: {
+            POINT p;
+            GetCursorPos(&p);
+            ScreenToClient(hWnd, &p);
+            int wx, wy;
+            screen_to_world(st, p.x, p.y, &wx, &wy);
+            editor_paste(st->ed, snap(wx, GRID_STEP), snap(wy, GRID_STEP));
+            rebuild(st, hWnd);
+            break;
         }
+        case IDM_EDIT_DELETE:
+            editor_delete_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case IDM_EDIT_SELECTALL:
+            editor_select_all(st->ed);
+            InvalidateRect(hWnd, NULL, FALSE);
+            break;
+        case IDM_EDIT_ROTATE:
+            editor_push_undo(st->ed);
+            editor_rotate_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+        case IDM_EDIT_FLIP:
+            editor_push_undo(st->ed);
+            editor_flip_selection(st->ed);
+            rebuild(st, hWnd);
+            break;
+
+        /* Меню «Справка». */
+        case IDM_HELP_ABOUT:
+            dialog_about(hWnd);
+            break;
+        case IDM_HELP_SHORTCUTS:
+            dialog_shortcuts(hWnd);
+            break;
+        }
+        update_status(st);
         return 0;
     }
 
@@ -517,7 +673,7 @@ ATOM window_register_class(HINSTANCE hInstance, HICON hIcon, HICON hIconSm)
     WNDCLASSEXW wc = {0};
 
     wc.cbSize        = sizeof(wc);
-    wc.style         = CS_HREDRAW | CS_VREDRAW;
+    wc.style         = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc   = MainWndProc;
     wc.hInstance     = hInstance;
     wc.hIcon         = hIcon;
