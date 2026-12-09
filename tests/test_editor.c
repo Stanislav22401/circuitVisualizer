@@ -256,6 +256,52 @@ static void test_find_at(void)
     sim_destroy(sim);
 }
 
+/* Редактирование параметров компонента. */
+static void test_params(void)
+{
+    printf("Компонент: параметры (ввод значений)\n");
+
+    /* Резистор: один параметр — сопротивление. */
+    CircuitElm *r = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    check_true("резистор: 1 параметр", elm_param_count(r) == 1);
+    check_true("резистор: имя не пусто", elm_param_name(r, 0)[0] != '\0');
+    elm_param_set(r, 0, 2200.0);
+    check_true("резистор: значение установлено",
+               elm_param_get(r, 0) == 2200.0);
+    /* Неположительное сопротивление заменяется на малое. */
+    elm_param_set(r, 0, -5.0);
+    check_true("резистор: отрицательное отклонено",
+               elm_param_get(r, 0) > 0);
+    elm_destroy(r);
+
+    /* Источник DC: напряжение и смещение. */
+    CircuitElm *v = elm_create(ELM_VOLTAGE_DC, 0, 0, 0, 32);
+    check_true("источник DC: 2 параметра", elm_param_count(v) == 2);
+    elm_param_set(v, 0, 12.0);
+    check_true("источник DC: напряжение", elm_param_get(v, 0) == 12.0);
+    elm_destroy(v);
+
+    /* Синус: амплитуда, частота, фаза. */
+    CircuitElm *s = elm_create(ELM_VOLTAGE_SINE, 0, 0, 0, 32);
+    check_true("синус: 3 параметра", elm_param_count(s) == 3);
+    elm_param_set(s, 1, 50.0);
+    check_true("синус: частота", elm_param_get(s, 1) == 50.0);
+    elm_param_set(s, 1, -1.0);
+    check_true("синус: отрицательная частота отклонена",
+               elm_param_get(s, 1) > 0);
+    elm_destroy(s);
+
+    /* Конденсатор: ёмкость и начальное напряжение. */
+    CircuitElm *c = elm_create(ELM_CAPACITOR, 0, 0, 0, 32);
+    check_true("конденсатор: 2 параметра", elm_param_count(c) == 2);
+    elm_destroy(c);
+
+    /* Провод: параметров нет. */
+    CircuitElm *w = elm_create(ELM_WIRE, 0, 0, 32, 0);
+    check_true("провод: нет параметров", elm_param_count(w) == 0);
+    elm_destroy(w);
+}
+
 int main(void)
 {
     printf("=== Тесты редактора схемы ===\n\n");
@@ -276,6 +322,8 @@ int main(void)
     test_zoom_pan();
     printf("\n");
     test_find_at();
+    printf("\n");
+    test_params();
     printf("\n");
 
     if (g_failures == 0) {
