@@ -80,8 +80,9 @@ static const struct { int type; const wchar_t *label; } g_palette[] = {
 /* Преобразование экранных координат в мировые. */
 static void screen_to_world(AppState *st, int sx, int sy, int *wx, int *wy)
 {
-    *wx = (int)((sx - st->ed->originX) / st->ed->scale);
-    *wy = (int)((sy - st->ed->originY) / st->ed->scale);
+    double sc = st->ed->scale > 0.01 ? st->ed->scale : 1.0;
+    *wx = (int)((sx - st->ed->originX) / sc);
+    *wy = (int)((sy - st->ed->originY) / sc);
 }
 
 /* Привязать координату к сетке. */
@@ -297,16 +298,17 @@ static void render_scene(HDC hdc, AppState *st)
     DeleteObject(bg);
 
     Gfx *g = gfx_gdi_create(memDC);
-    g->scale = st->view.scale;
+    double scale = st->view.scale > 0.01 ? st->view.scale : 1.0;
+    g->scale = scale;
     g->originX = st->view.originX;
     g->originY = st->view.originY;
     g->showDots = st->showDots && st->running;
     g->colorByCurrent = st->showCurrent;
 
-    int wx0 = (int)((0 - g->originX) / g->scale);
-    int wy0 = (int)((CONTENT_TOP - g->originY) / g->scale);
-    int wx1 = (int)((st->clientW - g->originX) / g->scale);
-    int wy1 = (int)((st->clientH - g->originY) / g->scale);
+    int wx0 = (int)((0 - g->originX) / scale);
+    int wy0 = (int)((CONTENT_TOP - g->originY) / scale);
+    int wx1 = (int)((st->clientW - g->originX) / scale);
+    int wy1 = (int)((st->clientH - g->originY) / scale);
 
     scene_draw_grid(g, &st->view, wx0, wy0, wx1, wy1);
     scene_draw_circuit(g, st->sim, &st->view);
@@ -350,6 +352,9 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         st->sim = sim_create();
         st->sim->adjustTimeStep = 1;
         st->ed = editor_create(st->sim);
+        st->view.scale = st->ed->scale;   /* 1.0 — иначе деление на 0 при отрисовке */
+        st->view.originX = st->ed->originX;
+        st->view.originY = st->ed->originY;
         st->view.gridStep = GRID_STEP;
         st->view.showGrid = 1;
         st->view.showValues = 1;
