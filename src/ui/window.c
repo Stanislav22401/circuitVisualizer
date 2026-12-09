@@ -14,9 +14,11 @@
 #include "core/sim.h"
 #include "core/gfx.h"
 #include "core/editor.h"
+#include "core/serialize.h"
 #include "core/elements/elements.h"
 #include "render/gfx_gdi.h"
 #include "render/scene.h"
+#include "io/file.h"
 
 /* Панель палитры (кнопки выбора компонента). */
 #define PALETTE_H 40
@@ -49,9 +51,12 @@ typedef struct AppState {
     int  showCurrent;    /* цвет по току (иначе по напряжению) */
     int  showDots;       /* анимация тока */
     unsigned long frame; /* счётчик кадров */
+
+    Document doc;        /* текущий документ (путь + флаг изменений) */
 } AppState;
 
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+static void update_status(AppState *st);
 
 /* Типы палитры (порядок кнопок). */
 static const struct { int type; const wchar_t *label; } g_palette[] = {
@@ -89,7 +94,106 @@ static void rebuild(AppState *st, HWND hWnd)
     st->view.scale = st->ed->scale;
     st->view.originX = st->ed->originX;
     st->view.originY = st->ed->originY;
+    /* Схема изменилась — документ «грязный». */
+    st->doc.modified = 1;
+    file_update_title(hWnd, &st->doc);
     InvalidateRect(hWnd, NULL, FALSE);
+}
+
+/* ------------------------------------------------------------------ */
+/* Файловые операции                                                   */
+/* ------------------------------------------------------------------ */
+
+/* Сбросить состояние симуляции после загрузки/новой схемы. */
+static void reset_simulation(AppState *st)
+{
+    for (int i = 0; i < st->sim->elmCount; i++)
+        if (st->sim->elms[i]->reset)
+            st->sim->elms[i]->reset(st->sim->elms[i]);
+    st->sim->t = 0;
+    analyze_circuit(st->sim);
+    stamp_circuit(st->sim);
+    run_circuit(st->sim);
+}
+
+/* Спросить пользователя о сохранении изменений.
+ * Возвращает 0 — отмена (не продолжать), 1 — можно продолжать. */
+static int confirm_save(AppState *st, HWND hWnd)
+{
+    if (!st->doc.modified)
+        return 1;
+
+    int rc = MessageBoxW(hWnd,
+        L"Схема изменена. Сохранить изменения?",
+        L"CircuitVisualizer", MB_YESNOCANCEL | MB_ICONQUESTION);
+
+    if (rc == IDCANCEL)
+        return 0;
+    if (rc == IDNO)
+        return 1;
+
+    /* Сохранить. */
+    if (!st->doc.path[0]) {
+        if (!file_save_dialog(hWnd, &st->doc))
+            return 0;   /* отменён диалог */
+    }
+    file_save(st->sim, &st->doc);
+    file_update_title(hWnd, &st->doc);
+    return 1;
+}
+
+/* Действие «Файл → Новый». */
+static void do_new(AppState *st, HWND hWnd)
+{
+    if (!confirm_save(st, hWnd))
+        return;
+    editor_push_undo(st->ed);
+    sim_clear(st->sim);
+    editor_clear_selection(st->ed);
+    st->doc.path[0] = L'\0';
+    st->doc.modified = 0;
+    reset_simulation(st);
+    file_update_title(hWnd, &st->doc);
+    InvalidateRect(hWnd, NULL, FALSE);
+}
+
+/* Действие «Файл → Открыть». */
+static void do_open(AppState *st, HWND hWnd)
+{
+    if (!confirm_save(st, hWnd))
+        return;
+    Document d = {0};
+    wcsncpy(d.path, st->doc.path, MAX_PATH - 1);
+    if (!file_open_dialog(hWnd, &d))
+        return;
+
+    if (file_load(st->sim, &d) != 0) {
+        MessageBoxW(hWnd, L"Не удалось загрузить файл.",
+                    L"Ошибка", MB_ICONERROR | MB_OK);
+        return;
+    }
+    editor_clear_selection(st->ed);
+    st->doc = d;
+    st->doc.modified = 0;
+    reset_simulation(st);
+    file_update_title(hWnd, &st->doc);
+    update_status(st);
+    InvalidateRect(hWnd, NULL, FALSE);
+}
+
+/* Действие «Файл → Сохранить» (при отсутствии пути — «Сохранить как»). */
+static void do_save(AppState *st, HWND hWnd, int saveAs)
+{
+    if (saveAs || !st->doc.path[0]) {
+        if (!file_save_dialog(hWnd, &st->doc))
+            return;
+    }
+    if (file_save(st->sim, &st->doc) != 0) {
+        MessageBoxW(hWnd, L"Не удалось сохранить файл.",
+                    L"Ошибка", MB_ICONERROR | MB_OK);
+        return;
+    }
+    file_update_title(hWnd, &st->doc);
 }
 
 /* ------------------------------------------------------------------ */
@@ -240,6 +344,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         create_toolbar(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
         create_status(hWnd, ((LPCREATESTRUCTW)lParam)->hInstance, st);
         SetTimer(hWnd, TIMER_SIMULATION, 16, NULL);   /* ~60 FPS */
+        file_update_title(hWnd, &st->doc);
         update_status(st);
         return 0;
     }
@@ -567,22 +672,19 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
         /* Меню «Файл». */
         case IDM_FILE_NEW:
-            editor_push_undo(st->ed);
-            sim_clear(st->sim);
-            editor_clear_selection(st->ed);
-            analyze_circuit(st->sim);
-            update_status(st);
-            InvalidateRect(hWnd, NULL, FALSE);
+            do_new(st, hWnd);
             break;
         case IDM_FILE_OPEN:
-            /* Реализуется на этапе 9 (файловый ввод-вывод). */
+            do_open(st, hWnd);
             break;
         case IDM_FILE_SAVE:
+            do_save(st, hWnd, 0);
+            break;
         case IDM_FILE_SAVEAS:
-            /* Реализуется на этапе 9 (файловый ввод-вывод). */
+            do_save(st, hWnd, 1);
             break;
         case IDM_FILE_EXIT:
-            DestroyWindow(hWnd);
+            SendMessageW(hWnd, WM_CLOSE, 0, 0);
             break;
 
         /* Меню «Правка». */
@@ -596,12 +698,26 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             break;
         case IDM_EDIT_COPY:
             editor_copy(st->ed);
+            /* Дублируем в системный буфер обмена (между запусками). */
+            if (st->ed->clipLen > 0)
+                clipboard_set_text(hWnd, st->ed->clip);
             break;
         case IDM_EDIT_CUT:
             editor_cut(st->ed);
+            if (st->ed->clipLen > 0)
+                clipboard_set_text(hWnd, st->ed->clip);
             rebuild(st, hWnd);
             break;
         case IDM_EDIT_PASTE: {
+            /* Если во внутреннем буфере пусто, берём системный. */
+            if (st->ed->clipLen == 0) {
+                char tmp[EDITOR_CLIP_MAX * 64];
+                int n = clipboard_get_text(hWnd, tmp, sizeof(tmp));
+                if (n > 0) {
+                    memcpy(st->ed->clip, tmp, (size_t)n + 1);
+                    st->ed->clipLen = n;
+                }
+            }
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(hWnd, &p);
@@ -643,6 +759,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
     }
 
     case WM_CLOSE:
+        if (st && !confirm_save(st, hWnd))
+            return 0;   /* пользователь отменил */
         DestroyWindow(hWnd);
         return 0;
 
