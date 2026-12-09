@@ -302,6 +302,62 @@ static void test_params(void)
     elm_destroy(w);
 }
 
+/* Сохранение и загрузка через файл (stdio). */
+static void test_file_roundtrip(void)
+{
+    printf("Файл: сохранение и загрузка схемы\n");
+
+    CircuitSim *sim = sim_create();
+    sim_add_elm(sim, ground_create(100, 200, 100, 200));
+    CircuitElm *r = elm_create(ELM_RESISTOR, 100, 100, 100, 200);
+    r->params[0] = 3300.0;
+    sim_add_elm(sim, r);
+    CircuitElm *c = elm_create(ELM_CAPACITOR, 200, 100, 200, 200);
+    c->params[0] = 2.2e-6;
+    sim_add_elm(sim, c);
+
+    /* Записать в файл. */
+    char buf[8192];
+    sim_serialize(sim, buf, sizeof(buf));
+    const char *path = "/tmp/cvz_test.cvz";
+    FILE *f = fopen(path, "wb");
+    check_true("файл открыт для записи", f != NULL);
+    if (f) {
+        fwrite(buf, 1, strlen(buf), f);
+        fclose(f);
+    }
+
+    /* Прочитать и загрузить. */
+    f = fopen(path, "rb");
+    check_true("файл открыт для чтения", f != NULL);
+    char readbuf[8192];
+    size_t got = f ? fread(readbuf, 1, sizeof(readbuf) - 1, f) : 0;
+    if (f) fclose(f);
+    readbuf[got] = '\0';
+
+    CircuitSim *sim2 = sim_create();
+    int rc = sim_deserialize(sim2, readbuf);
+    check_true("десериализация успешна", rc == 0);
+    check_true("число элементов совпадает", sim2->elmCount == sim->elmCount);
+
+    /* Проверяем параметры после загрузки. */
+    int foundR = 0, foundC = 0;
+    for (int i = 0; i < sim2->elmCount; i++) {
+        if (sim2->elms[i]->type == ELM_RESISTOR &&
+            sim2->elms[i]->params[0] == 3300.0)
+            foundR = 1;
+        if (sim2->elms[i]->type == ELM_CAPACITOR &&
+            sim2->elms[i]->params[0] == 2.2e-6)
+            foundC = 1;
+    }
+    check_true("резистор восстановлен", foundR);
+    check_true("конденсатор восстановлен", foundC);
+
+    remove(path);
+    sim_destroy(sim);
+    sim_destroy(sim2);
+}
+
 int main(void)
 {
     printf("=== Тесты редактора схемы ===\n\n");
@@ -324,6 +380,8 @@ int main(void)
     test_find_at();
     printf("\n");
     test_params();
+    printf("\n");
+    test_file_roundtrip();
     printf("\n");
 
     if (g_failures == 0) {
