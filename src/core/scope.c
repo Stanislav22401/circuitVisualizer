@@ -11,8 +11,31 @@ Scope *scope_create(void)
     return (Scope *)calloc(1, sizeof(Scope));
 }
 
+/* Callback уведомления об удалении элемента. */
+static void scope_on_elm_removed(void *user, CircuitElm *e)
+{
+    Scope *s = (Scope *)user;
+    scope_detach_elm(s, e);
+}
+
+void scope_attach_sim(Scope *s, CircuitSim *sim)
+{
+    if (s->sim == sim)
+        return;
+    /* Отписываемся от прежнего симулятора. */
+    if (s->sim)
+        sim_remove_elm_listener(s->sim, scope_on_elm_removed, s);
+    s->sim = sim;
+    if (sim)
+        sim_add_elm_listener(sim, scope_on_elm_removed, s);
+}
+
 void scope_destroy(Scope *s)
 {
+    if (!s)
+        return;
+    if (s->sim)
+        sim_remove_elm_listener(s->sim, scope_on_elm_removed, s);
     free(s);
 }
 

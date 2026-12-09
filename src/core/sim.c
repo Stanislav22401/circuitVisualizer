@@ -101,12 +101,41 @@ void sim_remove_elm(CircuitSim *sim, int index)
     if (index < 0 || index >= sim->elmCount)
         return;
     CircuitElm *e = sim->elms[index];
+    /* Уведомляем слушателей до освобождения памяти. */
+    for (int i = 0; i < sim->listenerCount; i++)
+        if (sim->listeners[i].cb)
+            sim->listeners[i].cb(sim->listeners[i].user, e);
     if (e)
         elm_destroy(e);
     /* Сдвигаем остаток массива. */
     for (int i = index; i < sim->elmCount - 1; i++)
         sim->elms[i] = sim->elms[i + 1];
     sim->elmCount--;
+}
+
+void sim_add_elm_listener(CircuitSim *sim,
+                          void (*cb)(void *user, CircuitElm *e),
+                          void *user)
+{
+    if (sim->listenerCount >= 4)
+        return;
+    sim->listeners[sim->listenerCount].cb = cb;
+    sim->listeners[sim->listenerCount].user = user;
+    sim->listenerCount++;
+}
+
+void sim_remove_elm_listener(CircuitSim *sim,
+                             void (*cb)(void *user, CircuitElm *e),
+                             void *user)
+{
+    for (int i = 0; i < sim->listenerCount; i++) {
+        if (sim->listeners[i].cb == cb && sim->listeners[i].user == user) {
+            for (int k = i; k < sim->listenerCount - 1; k++)
+                sim->listeners[k] = sim->listeners[k + 1];
+            sim->listenerCount--;
+            return;
+        }
+    }
 }
 
 void sim_remove_elm_ptr(CircuitSim *sim, CircuitElm *e)
@@ -134,6 +163,10 @@ void sim_clear(CircuitSim *sim)
 {
     for (int i = 0; i < sim->elmCount; i++) {
         CircuitElm *e = sim->elms[i];
+        /* Уведомляем слушателей до освобождения памяти. */
+        for (int k = 0; k < sim->listenerCount; k++)
+            if (sim->listeners[k].cb)
+                sim->listeners[k].cb(sim->listeners[k].user, e);
         if (e && e->destroy)
             e->destroy(e);
     }

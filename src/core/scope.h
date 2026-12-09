@@ -35,11 +35,16 @@ typedef struct Scope {
     ScopeChannel ch[SCOPE_MAX_CHANNELS];
     int          channelCount;
     int          sampleCount;  /* всего сделано выборок */
+    CircuitSim  *sim;          /* привязанный симулятор (для уведомлений) */
 } Scope;
 
 /* Жизненный цикл. */
 Scope *scope_create(void);
 void   scope_destroy(Scope *s);
+
+/* Привязать осциллограф к симулятору: при удалении элемента каналы,
+ * ссылающиеся на него, автоматически сбрасываются. */
+void   scope_attach_sim(Scope *s, CircuitSim *sim);
 
 /* Добавить канал (источник + тип сигнала). Возвращает индекс или -1. */
 int    scope_add_channel(Scope *s, CircuitElm *elm, int signal);

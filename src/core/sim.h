@@ -65,6 +65,13 @@ typedef struct CircuitSim {
 
     int         nodeMapCount;   /* заполняется analyze_circuit */
 
+    /* Слушатели удаления элементов (например, осциллограф). */
+    struct ElmListener {
+        void (*cb)(void *user, CircuitElm *e);
+        void  *user;
+    } listeners[4];
+    int listenerCount;
+
     /* Диагностика. */
     int         stopFlag;
     const char *stopMessage;
@@ -90,6 +97,18 @@ void        sim_remove_elm_ptr(CircuitSim *sim, CircuitElm *e);
 /* Найти элемент, чей ограничивающий прямоугольник содержит точку
  * (x,y) в мировых координатах. Возвращает индекс или -1. */
 int         sim_find_elm_at(CircuitSim *sim, int x, int y);
+
+/* Подписаться на удаление элементов. Callback вызывается перед
+ * освобождением памяти элемента, чтобы слушатели могли сбросить
+ * ссылки (например, осциллограф). */
+void        sim_add_elm_listener(CircuitSim *sim,
+                                 void (*cb)(void *user, CircuitElm *e),
+                                 void *user);
+
+/* Отписаться от уведомлений об удалении элементов. */
+void        sim_remove_elm_listener(CircuitSim *sim,
+                                    void (*cb)(void *user, CircuitElm *e),
+                                    void *user);
 
 /* ------------------------------------------------------------------ */
 /* Анализ и сборка матрицы                                             */

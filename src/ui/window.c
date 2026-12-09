@@ -100,16 +100,6 @@ static void rebuild(AppState *st, HWND hWnd)
     st->view.originX = st->ed->originX;
     st->view.originY = st->ed->originY;
 
-    /* Удаляем из осциллографа каналы, чьи элементы больше не в схеме. */
-    for (int c = st->scope->channelCount - 1; c >= 0; c--) {
-        CircuitElm *ce = st->scope->ch[c].elm;
-        int found = 0;
-        for (int i = 0; i < st->sim->elmCount; i++)
-            if (st->sim->elms[i] == ce) { found = 1; break; }
-        if (!found)
-            scope_remove_channel(st->scope, c);
-    }
-
     /* Схема изменилась — документ «грязный». */
     st->doc.modified = 1;
     file_update_title(hWnd, &st->doc);
@@ -355,6 +345,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         st->showDots = 1;
         st->showCurrent = 0;
         st->scope = scope_create();
+        scope_attach_sim(st->scope, st->sim);
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
 
         HINSTANCE hInst = ((LPCREATESTRUCTW)lParam)->hInstance;
