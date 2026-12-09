@@ -115,7 +115,11 @@ HBITMAP icons_load_bitmap(HINSTANCE hInst, int resId, int size)
 HIMAGELIST icons_create_imagelist(HINSTANCE hInst, const int *ids,
                                   int count, int size)
 {
-    HIMAGELIST himl = ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 0, count);
+    /* ILC_COLOR32 без ILC_MASK: PNG-иконки содержат alpha-канал, и для
+     * 32-битных изображений прозрачность берётся из alpha. Флаг ILC_MASK
+     * заставлял бы строить ещё и 1-битную маску, что даёт артефакты по
+     * краям (двойная обводка) при перерисовке кнопки в «горячем» состоянии. */
+    HIMAGELIST himl = ImageList_Create(size, size, ILC_COLOR32, 0, count);
     if (!himl)
         return NULL;
 
