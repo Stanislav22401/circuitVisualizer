@@ -234,6 +234,8 @@ static void do_save(AppState *st, HWND hWnd, int saveAs)
 /* Размер иконок кнопок toolbar. */
 #define TOOLBAR_ICON_SIZE 24
 
+static void toolbar_relayout(AppState *st);
+
 static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
 {
     /* Команды работы с программой (icon = ID ресурса иконки,
@@ -340,11 +342,40 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
     free(cmdImg);
 
     /* Раскладываем по ширине окна и запоминаем высоту. */
-    SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
-    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
-    RECT tr;
-    GetWindowRect(st->hToolbar, &tr);
-    st->toolbarH = tr.bottom - tr.top;
+    toolbar_relayout(st);
+}
+
+/* Зафиксировать натуральную ширину каждой кнопки toolbar.
+ *
+ * Wine-реализация TOOLBAR_WrapToolbar при переносе строк берёт для всех
+ * кнопок с BTNS_AUTOSIZE ширину САМОЙ ШИРОКОЙ кнопки (infoPtr->nButtonWidth),
+ * а не ширину конкретной кнопки. Из-за этого суммарная ширина строки
+ * завышается, и перенос происходит раньше времени — при широком окне
+ * остаётся пустое место справа. Явно задавая TBIF_SIZE каждой кнопке,
+ * заставляем контрол использовать корректные ширины.
+ *
+ * На «настоящем» Windows это лишь фиксирует уже вычисленную ширину,
+ * поэтому поведение не меняется. */
+static void toolbar_pin_button_widths(HWND tb)
+{
+    int n = (int)SendMessageW(tb, TB_BUTTONCOUNT, 0, 0);
+    for (int i = 0; i < n; i++) {
+        TBBUTTONINFOW bi = {0};
+        bi.cbSize = sizeof(bi);
+        bi.dwMask = TBIF_BYINDEX | TBIF_STYLE;
+        if (SendMessageW(tb, TB_GETBUTTONINFO, (WPARAM)i, (LPARAM)&bi) <= 0)
+            continue;
+        if (bi.fsStyle & BTNS_SEP)
+            continue;                 /* разделитель ширину не задаём */
+        RECT ir;
+        if (!SendMessageW(tb, TB_GETITEMRECT, i, (LPARAM)&ir))
+            continue;
+        TBBUTTONINFOW set = {0};
+        set.cbSize = sizeof(set);
+        set.dwMask = TBIF_BYINDEX | TBIF_SIZE;
+        set.cx = (WORD)(ir.right - ir.left);
+        SendMessageW(tb, TB_SETBUTTONINFO, (WPARAM)i, (LPARAM)&set);
+    }
 }
 
 /* Пересчитать высоту toolbar (при переносе на несколько строк). */
@@ -353,6 +384,8 @@ static void toolbar_relayout(AppState *st)
     if (!st->hToolbar)
         return;
     SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
+    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
+    toolbar_pin_button_widths(st->hToolbar);
     SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
     RECT tr;
     GetWindowRect(st->hToolbar, &tr);
