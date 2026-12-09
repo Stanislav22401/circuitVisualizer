@@ -191,6 +191,25 @@ void elm_draw_dots(Gfx *g, Point a, Point b, double pos);
 /* Записать текстовое значение элемента (номинал/напряжение) в buf. */
 void elm_value_text(CircuitElm *e, char *buf, size_t n);
 
+/* ------------------------------------------------------------------ */
+/* Редактирование параметров                                           */
+/* ------------------------------------------------------------------ */
+
+/* Число редактируемых параметров элемента. */
+int elm_param_count(CircuitElm *e);
+
+/* Название параметра i (напр. "Сопротивление"). */
+const char *elm_param_name(CircuitElm *e, int i);
+
+/* Единица измерения параметра i (напр. "Ом"). */
+const char *elm_param_unit(CircuitElm *e, int i);
+
+/* Текущее значение параметра i. */
+double elm_param_get(CircuitElm *e, int i);
+
+/* Установить значение параметра i (с проверкой диапазона). */
+void elm_param_set(CircuitElm *e, int i, double value);
+
 /* Утилиты. */
 int  elm_sign(int x);
 int  elm_distance(Point a, Point b);

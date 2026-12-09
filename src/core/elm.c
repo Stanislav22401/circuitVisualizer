@@ -339,3 +339,105 @@ void elm_value_text(CircuitElm *e, char *buf, size_t n)
         break;
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Редактирование параметров                                           */
+/* ------------------------------------------------------------------ */
+
+int elm_param_count(CircuitElm *e)
+{
+    switch (e->type) {
+    case ELM_RESISTOR:     return 1;
+    case ELM_CAPACITOR:    return 2;   /* C, начальное напряжение */
+    case ELM_INDUCTOR:     return 2;   /* L, начальный ток */
+    case ELM_VOLTAGE_DC:   return 2;   /* напряжение, bias */
+    case ELM_VOLTAGE_SINE: return 3;   /* амплитуда, частота, фаза */
+    case ELM_TRANSISTOR:   return 1;   /* beta */
+    default:               return 0;
+    }
+}
+
+const char *elm_param_name(CircuitElm *e, int i)
+{
+    switch (e->type) {
+    case ELM_RESISTOR:
+        return "Сопротивление";
+    case ELM_CAPACITOR:
+        return (i == 0) ? "Ёмкость" : "Начальное напряжение";
+    case ELM_INDUCTOR:
+        return (i == 0) ? "Индуктивность" : "Начальный ток";
+    case ELM_VOLTAGE_DC:
+        return (i == 0) ? "Напряжение" : "Смещение";
+    case ELM_VOLTAGE_SINE:
+        if (i == 0) return "Амплитуда";
+        if (i == 1) return "Частота";
+        return "Фаза";
+    case ELM_TRANSISTOR:
+        return "Коэффициент усиления (beta)";
+    default:
+        return "";
+    }
+}
+
+const char *elm_param_unit(CircuitElm *e, int i)
+{
+    switch (e->type) {
+    case ELM_RESISTOR:     return "Ом";
+    case ELM_CAPACITOR:    return (i == 0) ? "Ф" : "В";
+    case ELM_INDUCTOR:     return (i == 0) ? "Гн" : "А";
+    case ELM_VOLTAGE_DC:   return "В";
+    case ELM_VOLTAGE_SINE:
+        if (i == 0) return "В";
+        if (i == 1) return "Гц";
+        return "рад";
+    case ELM_TRANSISTOR:   return "";
+    default:               return "";
+    }
+}
+
+double elm_param_get(CircuitElm *e, int i)
+{
+    switch (e->type) {
+    case ELM_RESISTOR:   return e->params[0];
+    case ELM_CAPACITOR:  return (i == 0) ? e->params[0] : e->params[1];
+    case ELM_INDUCTOR:   return (i == 0) ? e->params[0] : e->params[1];
+    case ELM_VOLTAGE_DC: return (i == 0) ? e->params[2] : e->params[3];
+    case ELM_VOLTAGE_SINE:
+        if (i == 0) return e->params[2];
+        if (i == 1) return e->params[1];
+        return e->params[4];
+    case ELM_TRANSISTOR: return e->params[0];
+    default:             return 0;
+    }
+}
+
+void elm_param_set(CircuitElm *e, int i, double v)
+{
+    switch (e->type) {
+    case ELM_RESISTOR:
+        e->params[0] = (v <= 0) ? 1e-9 : v;
+        break;
+    case ELM_CAPACITOR:
+        if (i == 0) e->params[0] = (v > 0) ? v : 1e-12;
+        else        e->params[1] = v;
+        break;
+    case ELM_INDUCTOR:
+        if (i == 0) e->params[0] = (v > 0) ? v : 1e-9;
+        else        e->params[1] = v;
+        break;
+    case ELM_VOLTAGE_DC:
+        if (i == 0) e->params[2] = v;
+        else        e->params[3] = v;
+        break;
+    case ELM_VOLTAGE_SINE:
+        if (i == 0)      e->params[2] = v;
+        else if (i == 1) e->params[1] = (v > 0) ? v : 1.0;
+        else             e->params[4] = v;
+        break;
+    case ELM_TRANSISTOR:
+        e->params[0] = (v > 0) ? v : 1.0;
+        break;
+    default:
+        break;
+    }
+}
