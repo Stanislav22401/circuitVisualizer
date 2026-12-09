@@ -12,6 +12,7 @@
 #define IDR_MAINMENU        100
 #define IDR_MAINACCEL       101
 #define IDI_APPICON         102
+#define IDR_MAINTOOLBAR     103
 
 /* ------------------------------------------------------------------ */
 /* Команды меню                                                        */
@@ -48,5 +49,20 @@
 
 #define IDM_HELP_ABOUT      2401
 #define IDM_HELP_SHORTCUTS  2402
+
+/* ------------------------------------------------------------------ */
+/* Элементы управления                                                 */
+/* ------------------------------------------------------------------ */
+
+#define IDC_STATUS          1500
+#define IDC_TOOLBAR         1501
+
+/* Диалог ввода параметра. */
+#define IDD_PARAM           200
+#define IDC_PARAM_LABEL     1600
+#define IDC_PARAM_EDIT      1601
+#define IDC_PARAM_UNIT      1602
+#define IDC_PARAM_OK        1603
+#define IDC_PARAM_CANCEL    1604
 
 #endif /* RESOURCE_H */
