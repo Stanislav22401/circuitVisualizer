@@ -234,6 +234,10 @@ static void do_save(AppState *st, HWND hWnd, int saveAs)
 /* Размер иконок кнопок toolbar. */
 #define TOOLBAR_ICON_SIZE 24
 
+/* Отступ под кнопками (совпадает с естественной высотой панели в одну
+ * строку: кнопки 30px, окно 34px). */
+#define TOOLBAR_BOTTOM_MARGIN 4
+
 static void toolbar_relayout(AppState *st);
 
 static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
@@ -265,7 +269,8 @@ static void create_toolbar(HWND hWnd, HINSTANCE hInst, AppState *st)
     st->hToolbar = CreateWindowExW(
         0, TOOLBARCLASSNAMEW, NULL,
         WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_LIST |
-        TBSTYLE_WRAPABLE | TBSTYLE_TOOLTIPS | CCS_NODIVIDER,
+        TBSTYLE_WRAPABLE | TBSTYLE_TOOLTIPS | CCS_NODIVIDER |
+        CCS_NORESIZE,
         0, 0, 0, 0, hWnd, (HMENU)IDC_TOOLBAR, hInst, NULL);
     if (!st->hToolbar)
         return;
@@ -378,18 +383,51 @@ static void toolbar_pin_button_widths(HWND tb)
     }
 }
 
-/* Пересчитать высоту toolbar (при переносе на несколько строк). */
+/* Пересчитать раскладку и высоту toolbar под текущую ширину окна.
+ *
+ * Используем CCS_NORESIZE: тогда TB_AUTOSIZE пересчитывает раскладку, но
+ * не трогает размер окна — размером управляем мы. Это нужно, потому что
+ * Wine-функция TOOLBAR_LayoutToolbar при переносе строки, попавшем на
+ * разделитель (BTNS_SEP), увеличивает счётчик строк дважды — и nRows, и
+ * nSepRows (dlls/comctl32/toolbar.c). infoPtr->nRows оказывается на 1
+ * больше реального, и окно toolbar получило бы высоту лишней строки —
+ * под кнопками оставалась бы пустая полоса. Поэтому высоту задаём по
+ * фактическому низу кнопок. */
 static void toolbar_relayout(AppState *st)
 {
     if (!st->hToolbar)
         return;
-    SendMessageW(st->hToolbar, WM_SIZE, 0, 0);
-    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
-    toolbar_pin_button_widths(st->hToolbar);
-    SendMessageW(st->hToolbar, TB_AUTOSIZE, 0, 0);
-    RECT tr;
-    GetWindowRect(st->hToolbar, &tr);
-    st->toolbarH = tr.bottom - tr.top;
+    HWND tb = st->hToolbar;
+
+    RECT pr;
+    GetClientRect(GetParent(tb), &pr);
+    int width = pr.right;
+
+    RECT wr;
+    GetWindowRect(tb, &wr);
+    SetWindowPos(tb, NULL, 0, 0, width, wr.bottom - wr.top,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+    /* Раскладка под новую ширину; фиксируем ширины кнопок и повторяем. */
+    SendMessageW(tb, TB_AUTOSIZE, 0, 0);
+    toolbar_pin_button_widths(tb);
+    SendMessageW(tb, TB_AUTOSIZE, 0, 0);
+
+    /* Высота по фактическому низу кнопок. */
+    int n = (int)SendMessageW(tb, TB_BUTTONCOUNT, 0, 0);
+    int bottom = 0;
+    for (int i = 0; i < n; i++) {
+        RECT ir;
+        if (SendMessageW(tb, TB_GETITEMRECT, i, (LPARAM)&ir))
+            if (ir.bottom > bottom)
+                bottom = ir.bottom;
+    }
+    if (bottom <= 0)
+        bottom = TOOLBAR_ICON_SIZE;
+    int h = bottom + TOOLBAR_BOTTOM_MARGIN;
+    SetWindowPos(tb, NULL, 0, 0, width, h,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    st->toolbarH = h;
 }
 
 /* Строка состояния. */
