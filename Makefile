@@ -29,7 +29,7 @@ CFLAGS   := -std=c11 -O2 -Wall -Wextra -municode \
             -Isrc -Isrc/core -Isrc/render -Isrc/ui -Isrc/io
 
 LDFLAGS  := -mwindows -municode
-LDLIBS   := -lgdi32 -lcomdlg32 -lcomctl32 -luser32 -lkernel32 -lole32
+LDLIBS   := -lgdi32 -lgdiplus -lcomdlg32 -lcomctl32 -luser32 -lkernel32 -lole32
 
 .PHONY: all clean run test
 GFXTESTBIN := build/test_gfx
@@ -47,9 +47,11 @@ $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(RES): res/app.rc res/app.ico res/resource.h
+ICONS    := $(wildcard res/icons/*.png)
+
+$(RES): res/app.rc res/app.ico res/resource.h res/icons.rc res/icons.h $(ICONS)
 	@mkdir -p $(dir $@)
-	$(WINDRES) -I res -O coff $< -o $@
+	$(WINDRES) -I res -O coff res/app.rc -o $@
 
 clean:
 	rm -rf $(OBJDIR) $(TARGET) $(TESTBIN) $(GFXTESTBIN) $(EDTESTBIN) $(SCTESTBIN) $(STRTESTBIN)

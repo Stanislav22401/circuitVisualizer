@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include "resource.h"
+#include "icons.rc"
 
 /* Иконка приложения */
 IDI_APPICON ICON "app.ico"
