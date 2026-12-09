@@ -68,6 +68,15 @@ static void voltage_draw(CircuitElm *e, Gfx *g)
         g->drawOval(g, mid.x - 17, mid.y - 17, 34, 34);
         g->drawString(g, "~", mid.x - 5, mid.y + 6);
     }
+
+    /* Анимация тока (как в circuitjs1): для DC точки идут по всему
+     * элементу, для круглых форм — только по «усам». */
+    if (wf == WF_DC) {
+        elm_draw_dots(g, e->point1, e->point2, e->curcount);
+    } else {
+        elm_draw_dots(g, e->point1, e->lead1, e->curcount);
+        elm_draw_dots(g, e->lead2, e->point2, -e->curcount);
+    }
     elm_draw_posts(e, g);
 }
 

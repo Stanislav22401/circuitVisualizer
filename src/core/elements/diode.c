@@ -56,8 +56,8 @@ static void diode_draw(CircuitElm *e, Gfx *g)
     g->setColor(g, elm_voltage_color(e->volts[1]));
     gfx_draw_thick_line(g, c1.x, c1.y, c2.x, c2.y);
 
-    elm_draw_dots(g, e->point1, e->lead1, e->curcount);
-    elm_draw_dots(g, e->lead2, e->point2, -e->curcount);
+    /* Анимация тока: точки по всему элементу (как doDots в circuitjs1). */
+    elm_draw_dots(g, e->point1, e->point2, e->curcount);
     elm_draw_posts(e, g);
 }
 

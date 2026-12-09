@@ -66,8 +66,8 @@ static void ind_draw(CircuitElm *e, Gfx *g)
     }
     g->setLineWidth(g, 1.0);
 
-    elm_draw_dots(g, e->point1, e->lead1, e->curcount);
-    elm_draw_dots(g, e->lead2, e->point2, -e->curcount);
+    /* Анимация тока: точки по всему элементу (как doDots в circuitjs1). */
+    elm_draw_dots(g, e->point1, e->point2, e->curcount);
     elm_draw_posts(e, g);
 }
 
