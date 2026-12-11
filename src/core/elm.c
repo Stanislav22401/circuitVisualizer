@@ -241,6 +241,18 @@ void elm_draw_post(Gfx *g, int x, int y)
     g->fillOval(g, x - 3, y - 3, 7, 7);
 }
 
+double elm_get_current_into_node(CircuitElm *e, int n)
+{
+    if (e->getCurrentIntoNode)
+        return e->getCurrentIntoNode(e, n);
+    /* По умолчанию (как CircuitElm.getCurrentIntoNode): для двухвыводного
+     * элемента ток «втекает» в вывод 0 и «вытекает» из вывода 1. */
+    int pc = e->getPostCount ? e->getPostCount(e) : 2;
+    if (n == 0 && pc == 2)
+        return -e->current;
+    return e->current;
+}
+
 void elm_draw_posts(CircuitElm *e, Gfx *g)
 {
     int n = e->getPostCount ? e->getPostCount(e) : 2;

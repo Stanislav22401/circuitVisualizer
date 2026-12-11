@@ -18,6 +18,8 @@
 /* Сопротивление, которым «плавающие» узлы подключаются к земле. */
 #define BIG_RESISTANCE 1e8
 
+static void calc_wire_currents(CircuitSim *sim);
+
 /* ------------------------------------------------------------------ */
 /* Жизненный цикл                                                      */
 /* ------------------------------------------------------------------ */
@@ -752,7 +754,81 @@ int run_circuit(CircuitSim *sim)
             ce->calculateCurrent(ce);
     }
 
+    /* Токи проводов вычисляются отдельно: у них напряжение на концах
+     * одинаково, поэтому ток берётся как сумма токов соседей. */
+    calc_wire_currents(sim);
+
     return 0;
+}
+
+/* Пересчёт токов проводов.
+ *
+ * Провод объединяет свои концы в один узел (union-find), поэтому его ток
+ * нельзя получить из разности потенциалов (напряжения на концах равны).
+ * Как и в circuitjs1 (calcWireCurrents), ток провода равен сумме токов
+ * соседних элементов, подключённых к одному из его концов.
+ *
+ * Концы провода обрабатываются в порядке зависимостей: конец «готов»,
+ * когда все его соседи (кроме самого провода) — не непросчитанные провода.
+ * Проходим список несколько раз, пока не разрешим все провода. */
+static void calc_wire_currents(CircuitSim *sim)
+{
+    int n = sim->elmCount;
+    if (n <= 0)
+        return;
+    int *done = (int *)calloc((size_t)n, sizeof(int));
+    if (!done)
+        return;
+
+    int remaining = 0;
+    for (int i = 0; i < n; i++)
+        if (sim->elms[i]->type == ELM_WIRE)
+            remaining++;
+
+    int progress = 1;
+    while (remaining > 0 && progress) {
+        progress = 0;
+        for (int i = 0; i < n; i++) {
+            CircuitElm *w = sim->elms[i];
+            if (w->type != ELM_WIRE || done[i])
+                continue;
+
+            int resolved = 0;
+            for (int post = 0; post < 2 && !resolved; post++) {
+                Point p = elm_get_post(w, post);
+                double cur = 0;
+                int ready = 1, found = 0;
+                for (int k = 0; k < n; k++) {
+                    CircuitElm *ce = sim->elms[k];
+                    if (ce == w)
+                        continue;
+                    int pc = ce->getPostCount ? ce->getPostCount(ce) : 2;
+                    for (int q = 0; q < pc; q++) {
+                        Point cp = elm_get_post(ce, q);
+                        if (cp.x != p.x || cp.y != p.y)
+                            continue;
+                        found = 1;
+                        if (ce->type == ELM_WIRE) {
+                            /* Сосед-провод: используем его ток, только если
+                             * он уже посчитан, иначе конец не готов. */
+                            if (!done[k])
+                                ready = 0;
+                        }
+                        cur += elm_get_current_into_node(ce, q);
+                    }
+                }
+                if (found && ready) {
+                    w->current = (post == 0) ? cur : -cur;
+                    done[i] = 1;
+                    remaining--;
+                    progress = 1;
+                    resolved = 1;
+                }
+            }
+        }
+    }
+
+    free(done);
 }
 
 /* ------------------------------------------------------------------ */

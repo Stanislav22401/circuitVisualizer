@@ -208,6 +208,17 @@ static void trans_calc_current(CircuitElm *e)
     e->current = st->ic;   /* ток коллектора */
 }
 
+static double trans_current_into_node(CircuitElm *e, int n)
+{
+    TransState *st = (TransState *)e->state;
+    /* 0 — база, 1 — коллектор, 2 — эмиттер (как TransistorElm.java). */
+    if (n == 0)
+        return -st->ib;
+    if (n == 1)
+        return -st->ic;
+    return -st->ie;
+}
+
 static int trans_non_linear(CircuitElm *e)
 {
     (void)e;
@@ -269,6 +280,7 @@ CircuitElm *transistor_create(int x, int y, int x2, int y2, int pnp)
     e->stamp = trans_stamp;
     e->doStep = trans_do_step;
     e->calculateCurrent = trans_calc_current;
+    e->getCurrentIntoNode = trans_current_into_node;
     e->reset = trans_reset;
     e->getPostCount = trans_post_count;
     e->getPost = trans_get_post;

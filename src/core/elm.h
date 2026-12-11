@@ -91,6 +91,10 @@ struct CircuitElm {
     void (*setVoltageSource)(CircuitElm *e, int n, int vs);
     void (*setNodeVoltage)(CircuitElm *e, int n, double v);
     void (*setCurrent)(CircuitElm *e, int vn, double c);
+    /* Ток, втекающий в вывод n (аналог getCurrentIntoNode в circuitjs1).
+     * Нужен для вычисления токов проводов, где ток нельзя получить из
+     * разности потенциалов. */
+    double (*getCurrentIntoNode)(CircuitElm *e, int n);
     void (*dump)(CircuitElm *e, char *buf, size_t n);
     void (*destroy)(CircuitElm *e);
 };
@@ -162,6 +166,10 @@ void elm_draw_posts(CircuitElm *e, Gfx *g);
 
 /* Нарисовать узел (точка соединения) в координатах (x,y). */
 void elm_draw_post(Gfx *g, int x, int y);
+
+/* Ток, втекающий в вывод n (по умолчанию: для двухвыводных n==0 -> -current,
+ * иначе current; как getCurrentIntoNode в circuitjs1). */
+double elm_get_current_into_node(CircuitElm *e, int n);
 
 /* Цвет по напряжению: градиент серый -> зелёный (положит.) / красный (отриц.). */
 GfxColor elm_voltage_color(double v);
