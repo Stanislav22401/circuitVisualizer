@@ -219,6 +219,32 @@ Gfx *gfx_gdi_create(HDC hdc)
 
 void gfx_gdi_destroy(Gfx *g)
 {
+    if (!g)
+        return;
+    /* Удаляем текущие перо и шрифт, выбранные в DC. DeleteObject нельзя
+     * вызывать для объекта, выбранного в DC, поэтому сначала возвращаем
+     * стоковые объекты, затем удаляем свои. Без этого каждый кадр утекало
+     * бы по одному перу и шрифту: DeleteDC выбранные объекты не удаляет,
+     * а лимит GDI-объектов на процесс (~10000) быстро исчерпывается. */
+    HDC hdc = (HDC)g->ctx;
+    if (hdc) {
+        HGDIOBJ pen = GetCurrentObject(hdc, OBJ_PEN);
+        HGDIOBJ font = GetCurrentObject(hdc, OBJ_FONT);
+        SelectObject(hdc, GetStockObject(BLACK_PEN));
+        SelectObject(hdc, GetStockObject(SYSTEM_FONT));
+        /* Стоковые объекты удалять нельзя. */
+        if (pen && pen != GetStockObject(BLACK_PEN) &&
+            pen != GetStockObject(WHITE_PEN) && pen != GetStockObject(NULL_PEN))
+            DeleteObject(pen);
+        if (font && font != GetStockObject(SYSTEM_FONT) &&
+            font != GetStockObject(DEFAULT_GUI_FONT) &&
+            font != GetStockObject(ANSI_FIXED_FONT) &&
+            font != GetStockObject(ANSI_VAR_FONT) &&
+            font != GetStockObject(OEM_FIXED_FONT) &&
+            font != GetStockObject(SYSTEM_FIXED_FONT) &&
+            font != GetStockObject(DEVICE_DEFAULT_FONT))
+            DeleteObject(font);
+    }
     free(g->savedState);
     free(g);
 }
