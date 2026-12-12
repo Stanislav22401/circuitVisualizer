@@ -137,8 +137,8 @@ static void speed_update_info(HWND hDlg, SpeedCtx *ctx)
 
     wchar_t info[256];
     swprintf(info, 256,
-             L"Сейчас: %d шаг/кадр — это ×%.4g к реальному времени "
-             L"(1 с работы схемы ≈ %.4g с на экране).",
+             L"Сейчас: %d шаг/кадр — это ×%.4g к реальному времени.\n"
+             L"(1 с работы схемы ≈ %.4g с на экране)",
              iter, perSecond, realPerModel);
 
     wchar_t hint[256];
