@@ -801,9 +801,12 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 }
             }
             if (postElm >= 0) {
+                CircuitElm *pe = st->sim->elms[postElm];
+                int gx = (postNum == 0) ? pe->x : pe->x2;
+                int gy = (postNum == 0) ? pe->y : pe->y2;
                 editor_select(st->ed, postElm, 0);
                 editor_push_undo(st->ed);
-                editor_begin_drag_post(st->ed, postElm, postNum);
+                editor_begin_drag_post(st->ed, postElm, postNum, gx, gy);
                 st->ed->dragLastX = wx;
                 st->ed->dragLastY = wy;
                 invalidate_canvas(st, hWnd);

@@ -31,6 +31,8 @@ void editor_destroy(Editor *ed)
     for (int i = 0; i < ed->redoTop; i++)
         free(ed->redo[i]);
     free(ed->selBase);
+    free(ed->dragGroupElm);
+    free(ed->dragGroupPost);
     free(ed->selection);
     free(ed);
 }
@@ -304,10 +306,42 @@ void editor_cancel_select(Editor *ed)
 /* Перетаскивание вывода-ручки                                         */
 /* ------------------------------------------------------------------ */
 
-void editor_begin_drag_post(Editor *ed, int elmIndex, int post)
+void editor_begin_drag_post(Editor *ed, int elmIndex, int post,
+                            int gx, int gy)
 {
     ed->dragPostElm = elmIndex;
     ed->dragPost = post;
+
+    /* Собираем все концы элементов, совпадающие с точкой захвата, чтобы
+     * тянуть их вместе (как dragPost(..., all) в circuitjs1). */
+    free(ed->dragGroupElm);
+    free(ed->dragGroupPost);
+    ed->dragGroupElm = NULL;
+    ed->dragGroupPost = NULL;
+    ed->dragGroupCount = 0;
+
+    int cap = 0;
+    for (int i = 0; i < ed->sim->elmCount; i++) {
+        CircuitElm *e = ed->sim->elms[i];
+        int nposts = e->getPostCount ? e->getPostCount(e) : 2;
+        for (int p = 0; p < nposts && p < 2; p++) {
+            /* Концы задаются точками (x,y)/(x2,y2) для p=0/1. */
+            int px = (p == 0) ? e->x : e->x2;
+            int py = (p == 0) ? e->y : e->y2;
+            if (px != gx || py != gy)
+                continue;
+            if (ed->dragGroupCount >= cap) {
+                cap = cap ? cap * 2 : 8;
+                ed->dragGroupElm = (int *)realloc(ed->dragGroupElm,
+                                                  (size_t)cap * sizeof(int));
+                ed->dragGroupPost = (int *)realloc(ed->dragGroupPost,
+                                                   (size_t)cap * sizeof(int));
+            }
+            ed->dragGroupElm[ed->dragGroupCount] = i;
+            ed->dragGroupPost[ed->dragGroupCount] = p;
+            ed->dragGroupCount++;
+        }
+    }
 }
 
 void editor_drag_post_to(Editor *ed, int x, int y)
@@ -315,12 +349,25 @@ void editor_drag_post_to(Editor *ed, int x, int y)
     if (ed->dragPost < 0 || ed->dragPostElm < 0 ||
         ed->dragPostElm >= ed->sim->elmCount)
         return;
-    CircuitElm *e = ed->sim->elms[ed->dragPostElm];
     int dx = x - ed->dragLastX;
     int dy = y - ed->dragLastY;
     if (dx == 0 && dy == 0)
         return;
-    elm_move_point(e, ed->dragPost, dx, dy);
+
+    /* Двигаем все концы, собранные в группу (обычно это один конец, но
+     * если в точке сошлись несколько выводов — все сразу). */
+    if (ed->dragGroupCount == 0) {
+        /* Точка захвата не совпала с концом (например, дробный пиксель) —
+         * двигаем один захваченный вывод. */
+        elm_move_point(ed->sim->elms[ed->dragPostElm], ed->dragPost, dx, dy);
+    } else {
+        for (int i = 0; i < ed->dragGroupCount; i++) {
+            int ei = ed->dragGroupElm[i];
+            if (ei >= 0 && ei < ed->sim->elmCount)
+                elm_move_point(ed->sim->elms[ei], ed->dragGroupPost[i], dx, dy);
+        }
+    }
+
     ed->dragLastX = x;
     ed->dragLastY = y;
     ed->dirty = 1;
@@ -330,6 +377,11 @@ void editor_end_drag_post(Editor *ed)
 {
     ed->dragPost = -1;
     ed->dragPostElm = -1;
+    free(ed->dragGroupElm);
+    free(ed->dragGroupPost);
+    ed->dragGroupElm = NULL;
+    ed->dragGroupPost = NULL;
+    ed->dragGroupCount = 0;
 }
 
 void editor_delete_selection(Editor *ed)

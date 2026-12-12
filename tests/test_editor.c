@@ -172,7 +172,7 @@ static void test_drag_post(void)
                elm_handle_grabbed(e, 116, 100, 64, 256) == -1);
 
     /* Тянем второй вывод на +32 по X — элемент растягивается. */
-    editor_begin_drag_post(ed, 0, 1);
+    editor_begin_drag_post(ed, 0, 1, 132, 100);
     ed->dragLastX = 132; ed->dragLastY = 100;
     editor_drag_post_to(ed, 164, 100);
     check_true("конец растянут до 164", e->x2 == 164 && e->x == 100);
@@ -180,10 +180,36 @@ static void test_drag_post(void)
     check_true("перетаскивание завершено", ed->dragPost == -1);
 
     /* Нулевой размер запрещён. */
-    editor_begin_drag_post(ed, 0, 1);
+    editor_begin_drag_post(ed, 0, 1, 164, 100);
     ed->dragLastX = 164; ed->dragLastY = 100;
     editor_drag_post_to(ed, 100, 100);
     check_true("нулевой размер не допущен", e->x2 != e->x);
+    editor_end_drag_post(ed);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
+/* Совпавшие выводы нескольких элементов тянутся вместе. */
+static void test_drag_shared_post(void)
+{
+    printf("Редактор: общий вывод (несколько элементов)\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    /* Два резистора с общим концом в точке (132,100). */
+    CircuitElm *a = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    CircuitElm *b = elm_create(ELM_RESISTOR, 132, 100, 132, 132);
+    sim_add_elm(sim, a);
+    sim_add_elm(sim, b);
+
+    /* Тянем общий конец на +16 по X: двигаются оба. */
+    editor_begin_drag_post(ed, 0, 1, 132, 100);
+    check_true("в группе 2 конца", ed->dragGroupCount == 2);
+    ed->dragLastX = 132; ed->dragLastY = 100;
+    editor_drag_post_to(ed, 148, 100);
+    check_true("первый растянут", a->x2 == 148);
+    check_true("второй сдвинут за общий конец", b->x == 148);
     editor_end_drag_post(ed);
 
     editor_destroy(ed);
@@ -449,6 +475,8 @@ int main(void)
     test_move();
     printf("\n");
     test_drag_post();
+    printf("\n");
+    test_drag_shared_post();
     printf("\n");
     test_select_rect();
     printf("\n");

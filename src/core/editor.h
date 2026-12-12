@@ -30,6 +30,9 @@ typedef struct Editor {
     /* Перетаскивание вывода-ручки (изменение размера/ориентации). */
     int  dragPost;                 /* индекс перетаскиваемого вывода или -1 */
     int  dragPostElm;              /* индекс элемента или -1 */
+    int *dragGroupElm;             /* элементы, чьи выводы в захваченной точке */
+    int *dragGroupPost;            /* номер вывода каждого из них */
+    int  dragGroupCount;           /* размер группы */
 
     /* Добавление нового элемента (призрак под курсором). */
     int  pendingType;              /* ElmType или 0 */
@@ -118,8 +121,11 @@ void editor_end_select(Editor *ed);
 /* Отменить выделение рамкой (без изменения выделения). */
 void editor_cancel_select(Editor *ed);
 
-/* Начать перетаскивание вывода elmIndex (post — 0/1) элемента. */
-void editor_begin_drag_post(Editor *ed, int elmIndex, int post);
+/* Начать перетаскивание вывода elmIndex (post — 0/1) элемента.
+ * Точка захвата (gx,gy) — мировые координаты вывода: все концы,
+ * совпадающие с ней, будут двигаться вместе. */
+void editor_begin_drag_post(Editor *ed, int elmIndex, int post,
+                            int gx, int gy);
 
 /* Перетащить вывод в мировую точку (x,y). */
 void editor_drag_post_to(Editor *ed, int x, int y);
