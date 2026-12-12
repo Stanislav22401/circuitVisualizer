@@ -33,6 +33,7 @@
 #define IDM_EDIT_SELECTALL  2107
 #define IDM_EDIT_ROTATE     2108
 #define IDM_EDIT_FLIP       2109
+#define IDM_EDIT_PROPERTIES 2110
 
 #define IDM_SIM_RUN         2201
 #define IDM_SIM_RESET       2202
@@ -51,6 +52,11 @@
 #define IDM_SCOPE_ADDI      2311
 #define IDM_SCOPE_CLEAR     2312
 #define IDM_SCOPE_REMOVE    2313
+
+/* Меню «Рисовать»: команды добавления элементов (IDM_DRAW_BASE + индекс
+ * в палитре). */
+#define IDM_DRAW_BASE       2500
+#define IDM_DRAW_SELECT     2599   /* вернуться в режим выделения */
 
 #define IDM_HELP_ABOUT      2401
 #define IDM_HELP_SHORTCUTS  2402

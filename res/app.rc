@@ -65,6 +65,23 @@ BEGIN
         MENUITEM SEPARATOR
         MENUITEM "Повернуть\tR",           IDM_EDIT_ROTATE
         MENUITEM "Отразить\tF",            IDM_EDIT_FLIP
+        MENUITEM SEPARATOR
+        MENUITEM "Свойства...",            IDM_EDIT_PROPERTIES
+    END
+    POPUP "Рисовать"
+    BEGIN
+        MENUITEM "Резистор",               IDM_DRAW_BASE + 0
+        MENUITEM "Провод",                 IDM_DRAW_BASE + 1
+        MENUITEM "Земля",                  IDM_DRAW_BASE + 2
+        MENUITEM "Источник DC",            IDM_DRAW_BASE + 3
+        MENUITEM "Источник синуса",        IDM_DRAW_BASE + 4
+        MENUITEM "Конденсатор",            IDM_DRAW_BASE + 5
+        MENUITEM "Катушка индуктивности",  IDM_DRAW_BASE + 6
+        MENUITEM "Выключатель",            IDM_DRAW_BASE + 7
+        MENUITEM "Диод",                   IDM_DRAW_BASE + 8
+        MENUITEM "Транзистор",             IDM_DRAW_BASE + 9
+        MENUITEM SEPARATOR
+        MENUITEM "Режим выделения\tEsc",   IDM_DRAW_SELECT
     END
     POPUP "Симуляция"
     BEGIN

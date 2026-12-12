@@ -155,7 +155,12 @@ void editor_begin_add(Editor *ed, int type)
     ed->adding = 0;
 }
 
-/* Один клик при добавлении. Возвращает 1, если элемент создан. */
+/* Один клик при добавлении. Возвращает 1, если элемент создан.
+ *
+ * Режим добавления «залипающий» (как в circuitjs1): после установки
+ * элемента тип остаётся активным, чтобы ставить следующий такой же, не
+ * выбирая его заново. Выход — editor_cancel_add (Esc) или выбор другого
+ * элемента. */
 int editor_add_click(Editor *ed, int x, int y)
 {
     if (ed->pendingType == 0)
@@ -172,7 +177,6 @@ int editor_add_click(Editor *ed, int x, int y)
             ed->dirty = 1;
         }
         ed->adding = 0;
-        ed->pendingType = 0;
         return 1;
     }
 
@@ -198,7 +202,6 @@ int editor_add_click(Editor *ed, int x, int y)
         ed->dirty = 1;
     }
     ed->adding = 0;
-    ed->pendingType = 0;
     return 1;
 }
 

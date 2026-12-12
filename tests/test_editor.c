@@ -83,7 +83,11 @@ static void test_add(void)
     check_true("земля создана одним кликом", created == 1);
     check_true("элемент добавлен", sim->elmCount == 1);
     check_true("элемент выделен", ed->selCount == 1);
-    check_true("режим добавления сброшен", ed->pendingType == 0);
+    check_true("режим добавления сохраняется (залипающий)",
+               ed->pendingType == ELM_GROUND);
+    /* Выход из режима — Esc. */
+    editor_cancel_add(ed);
+    check_true("режим сброшен после отмены", ed->pendingType == 0);
 
     /* Двухвыводный элемент: два клика. */
     editor_begin_add(ed, ELM_RESISTOR);

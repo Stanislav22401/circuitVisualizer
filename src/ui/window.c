@@ -444,11 +444,101 @@ static void update_status(AppState *st)
 {
     if (!st || !st->hStatus)
         return;
-    wchar_t buf[128];
-    swprintf(buf, 128, L"%s | шагов/кадр: %d | t = %.6g с | элементов: %d",
+    wchar_t buf[160];
+    const wchar_t *mode = L"выделение";
+    wchar_t modeBuf[64] = L"выделение";
+    if (st->ed->pendingType) {
+        for (int i = 0; i < st->paletteCount; i++) {
+            if (g_palette[i].type == st->ed->pendingType) {
+                swprintf(modeBuf, 64, L"добавление: %ls", g_paletteNames[i]);
+                break;
+            }
+        }
+        mode = modeBuf;
+    }
+    swprintf(buf, 160, L"%ls | %ls | шагов/кадр: %d | t = %.6g с | элементов: %d",
              st->running ? L"▶ работает" : L"■ остановлено",
-             st->iterPerFrame, st->sim->t, st->sim->elmCount);
+             mode, st->iterPerFrame, st->sim->t, st->sim->elmCount);
     SendMessageW(st->hStatus, SB_SETTEXTW, 0, (LPARAM)buf);
+}
+
+/* Подсветить кнопку палитры, соответствующую активному режиму добавления
+ * (или снять подсветку, если режим выключен). */
+static void palette_highlight(AppState *st)
+{
+    if (!st || !st->hToolbar)
+        return;
+    for (int i = 0; i < st->paletteCount; i++) {
+        int pressed = (st->ed->pendingType == g_palette[i].type) ? TBSTATE_PRESSED : 0;
+        SendMessageW(st->hToolbar, TB_SETSTATE,
+                     (WPARAM)(ID_PALETTE_BASE + i),
+                     (LPARAM)(TBSTATE_ENABLED | pressed));
+    }
+}
+
+/* Включить режим добавления элемента и обновить подсказки интерфейса. */
+static void start_add(AppState *st, HWND hWnd, int type)
+{
+    editor_begin_add(st->ed, type);
+    palette_highlight(st);
+    SetCursor(LoadCursorW(NULL, IDC_CROSS));
+    update_status(st);
+    invalidate_canvas(st, hWnd);
+}
+
+/* Вернуться в режим выделения. */
+static void cancel_add(AppState *st, HWND hWnd)
+{
+    editor_cancel_add(st->ed);
+    palette_highlight(st);
+    update_status(st);
+    invalidate_canvas(st, hWnd);
+}
+
+/* Контекстное меню по правому клику на элементе (аналог elmMenuBar в
+ * circuitjs1). hMenu — подменю «Правка», по клику на элементе — его
+ * действия. */
+static void show_context_menu(AppState *st, HWND hWnd, int x, int y)
+{
+    int wx, wy;
+    screen_to_world(st, x, y, &wx, &wy);
+    int idx = sim_find_elm_at(st->sim, wx, wy);
+
+    HMENU hMenu = CreatePopupMenu();
+    if (!hMenu)
+        return;
+
+    if (idx >= 0) {
+        CircuitElm *e = st->sim->elms[idx];
+        if (!editor_is_selected(st->ed, idx))
+            editor_select(st->ed, idx, 0);
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_PROPERTIES, L"Свойства...");
+        if (elm_param_count(e) == 0)
+            EnableMenuItem(hMenu, IDM_EDIT_PROPERTIES, MF_BYCOMMAND | MF_GRAYED);
+        AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_ROTATE, L"Повернуть\tR");
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_FLIP, L"Отразить\tF");
+        AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_CUT, L"Вырезать\tCtrl+X");
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_COPY, L"Копировать\tCtrl+C");
+        AppendMenuW(hMenu, MF_STRING, IDM_EDIT_DELETE, L"Удалить\tDel");
+    } else {
+        /* Клик по пустому месту — меню добавления элементов. */
+        AppendMenuW(hMenu, MF_STRING, IDM_DRAW_SELECT, L"Режим выделения");
+        AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        for (int i = 0; i < st->paletteCount; i++) {
+            UINT flags = MF_STRING;
+            if (st->ed->pendingType == g_palette[i].type)
+                flags |= MF_CHECKED;
+            AppendMenuW(hMenu, flags, IDM_DRAW_BASE + i, g_paletteNames[i]);
+        }
+    }
+
+    POINT pt = { x, y };
+    ClientToScreen(hWnd, &pt);
+    TrackPopupMenu(hMenu, TPM_RIGHTBUTTON | TPM_LEFTALIGN,
+                   pt.x, pt.y, 0, hWnd, NULL);
+    DestroyMenu(hMenu);
 }
 
 /* ------------------------------------------------------------------ */
@@ -629,11 +719,14 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             wy = snap(wy, GRID_STEP);
 
             if (st->ed->pendingType) {
-                /* Добавление: первый клик — начало, второй — фиксация. */
-                if (editor_add_click(st->ed, wx, wy))
+                /* Добавление: первый клик — начало, второй — фиксация.
+                 * Режим остаётся активным (залипающий) для серии элементов. */
+                if (editor_add_click(st->ed, wx, wy)) {
                     rebuild(st, hWnd);
-                else
+                    update_status(st);
+                } else {
                     invalidate_canvas(st, hWnd);
+                }
                 break;
             }
 
@@ -692,6 +785,23 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             st->panning = 0;
         }
         return 0;
+
+    case WM_RBUTTONUP:
+        if (!st)
+            break;
+        /* Контекстное меню: на элементе — его действия, на пустом месте —
+         * список элементов для добавления. */
+        show_context_menu(st, hWnd, LOWORD(lParam), HIWORD(lParam));
+        return 0;
+
+    case WM_SETCURSOR:
+        /* В режиме добавления — перекрестие, иначе обычная стрелка. */
+        if (st && LOWORD(lParam) == HTCLIENT) {
+            SetCursor(LoadCursorW(NULL,
+                        st->ed->pendingType ? IDC_CROSS : IDC_ARROW));
+            return 1;
+        }
+        break;
 
     case WM_MOUSEMOVE:
         if (!st)
@@ -854,8 +964,18 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         /* Палитра компонентов. */
         if (id >= ID_PALETTE_BASE && id < ID_PALETTE_BASE + st->paletteCount) {
             int idx = id - ID_PALETTE_BASE;
-            editor_begin_add(st->ed, g_palette[idx].type);
-            SetCursor(LoadCursorW(NULL, IDC_CROSS));
+            start_add(st, hWnd, g_palette[idx].type);
+            return 0;
+        }
+
+        /* Меню «Рисовать»: элементы палитры. */
+        if (id >= IDM_DRAW_BASE && id < IDM_DRAW_BASE + st->paletteCount) {
+            int idx = id - IDM_DRAW_BASE;
+            start_add(st, hWnd, g_palette[idx].type);
+            return 0;
+        }
+        if (id == IDM_DRAW_SELECT) {
+            cancel_add(st, hWnd);
             return 0;
         }
 
@@ -866,6 +986,11 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             invalidate_canvas(st, hWnd);
             break;
         case IDM_SIM_RESET:
+            /* Esc: выйти из режима добавления и сбросить схему. */
+            if (st->ed->pendingType) {
+                editor_cancel_add(st->ed);
+                palette_highlight(st);
+            }
             for (int i = 0; i < st->sim->elmCount; i++)
                 if (st->sim->elms[i]->reset)
                     st->sim->elms[i]->reset(st->sim->elms[i]);
@@ -1029,6 +1154,20 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             editor_flip_selection(st->ed);
             rebuild(st, hWnd);
             break;
+        case IDM_EDIT_PROPERTIES: {
+            /* Редактировать параметры первого выделенного элемента. */
+            if (st->ed->selCount > 0) {
+                CircuitElm *e = st->sim->elms[st->ed->selection[0]];
+                int pc = elm_param_count(e);
+                if (pc > 0) {
+                    editor_push_undo(st->ed);
+                    for (int i = 0; i < pc; i++)
+                        dialog_edit_param(hWnd, e, i);
+                    rebuild(st, hWnd);
+                }
+            }
+            break;
+        }
 
         /* Меню «Справка». */
         case IDM_HELP_ABOUT:
