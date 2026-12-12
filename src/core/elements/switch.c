@@ -41,6 +41,12 @@ static void switch_draw(CircuitElm *e, Gfx *g)
         gfx_draw_thick_line(g, e->lead1.x, e->lead1.y, ex, ey);
         gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->lead2.x, e->lead2.y);
     }
+
+    /* Точки тока рисуем только у замкнутого выключателя: разомкнутый ток
+     * не проводит (как doDots под условием position == 0 в circuitjs1). */
+    if (closed)
+        elm_draw_dots(g, e->point1, e->point2, e->curcount);
+
     elm_draw_posts(e, g);
 }
 
@@ -56,7 +62,12 @@ static void switch_stamp(CircuitElm *e, CircuitSim *sim)
 
 static void switch_calc_current(CircuitElm *e)
 {
-    e->current = (e->volts[0] - e->volts[1]) / switch_resistance(e);
+    /* Разомкнутый выключатель не проводит ток (как calculateCurrent в
+     * circuitjs1: при position == 1 current = 0). */
+    if (e->flags & 1)
+        e->current = 0;
+    else
+        e->current = (e->volts[0] - e->volts[1]) / SW_CLOSED_R;
 }
 
 static void switch_destroy(CircuitElm *e)

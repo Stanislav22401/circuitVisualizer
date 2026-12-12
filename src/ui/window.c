@@ -638,6 +638,15 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             int idx = sim_find_elm_at(st->sim, wx, wy);
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             if (idx >= 0) {
+                /* Выключатель переключается кликом (как doSwitch в circuitjs1):
+                 * замкнут <-> разомкнут, схема пересобирается. */
+                CircuitElm *e = st->sim->elms[idx];
+                if (e->type == ELM_SWITCH) {
+                    editor_push_undo(st->ed);
+                    elm_switch_toggle(e);
+                    rebuild(st, hWnd);
+                    break;
+                }
                 if (!editor_is_selected(st->ed, idx))
                     editor_select(st->ed, idx, ctrl);
                 st->ed->dragging = 1;
