@@ -12,6 +12,13 @@
 #define SW_CLOSED_R 1e-3
 #define SW_OPEN_R   1e9
 
+/* Смещение переключаемой линии от прямой между контактами (как openhs
+ * в circuitjs1) и её оттенок. Линия рисуется контрастным цветом, чтобы
+ * выключатель не сливался с обычным проводом. */
+#define SW_OPEN_HS   16
+#define SW_CLOSED_HS 2
+#define SW_LINE_COLOR GFX_BLACK
+
 static void switch_set_points(CircuitElm *e)
 {
     elm_base_set_points(e);
@@ -22,25 +29,26 @@ static void switch_set_points(CircuitElm *e)
 static void switch_draw(CircuitElm *e, Gfx *g)
 {
     int closed = (e->flags & 1) == 0;
+
+    /* Усы рисуем цветом напряжения, как у прочих двухвыводных элементов. */
     g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
-    /* Первый ус. */
     gfx_draw_thick_line(g, e->point1.x, e->point1.y, e->lead1.x, e->lead1.y);
-    /* Второй ус. */
     gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->point2.x, e->point2.y);
 
-    if (closed) {
-        /* Замкнут: линия между усами. */
-        gfx_draw_thick_line(g, e->lead1.x, e->lead1.y, e->lead2.x, e->lead2.y);
-    } else {
-        /* Разомкнут: наклонный рычаг. */
-        double len = e->dn;
-        if (len < 1) len = 1;
-        double px = -e->dy / len, py = e->dx / len;
-        int ex = (int)(e->lead1.x + (e->lead2.x - e->lead1.x) * 0.6 + px * 10);
-        int ey = (int)(e->lead1.y + (e->lead2.y - e->lead1.y) * 0.6 + py * 10);
-        gfx_draw_thick_line(g, e->lead1.x, e->lead1.y, ex, ey);
-        gfx_draw_thick_line(g, e->lead2.x, e->lead2.y, e->lead2.x, e->lead2.y);
-    }
+    /* Переключаемая линия смещена перпендикулярно от прямой между
+     * контактами (как openhs в circuitjs1), поэтому выключатель не
+     * сливается с обычным проводом: замкнут — чуть в стороне (на 2),
+     * разомкнут — откинута на openhs. Нормаль (dy,-dx) даёт смещение
+     * вверх и зеркалит сторону рычага относительно прежней отрисовки. */
+    int hs1 = closed ? SW_CLOSED_HS : 0;
+    int hs2 = closed ? SW_CLOSED_HS : SW_OPEN_HS;
+    Point ps, ps2;
+    elm_interp_point_g(e->lead1, e->lead2, &ps, 0, hs1);
+    elm_interp_point_g(e->lead1, e->lead2, &ps2, 1, hs2);
+
+    /* Отдельный оттенок, чтобы переключаемая линия отличалась от провода. */
+    g->setColor(g, e->selected ? GFX_SELECT : SW_LINE_COLOR);
+    gfx_draw_thick_line(g, ps.x, ps.y, ps2.x, ps2.y);
 
     /* Точки тока рисуем только у замкнутого выключателя: разомкнутый ток
      * не проводит (как doDots под условием position == 0 в circuitjs1). */
