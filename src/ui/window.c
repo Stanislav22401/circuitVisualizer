@@ -622,7 +622,9 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         SetFocus(hWnd);
         {
             int wx, wy;
+            int rawx, rawy;
             screen_to_world(st, LOWORD(lParam), HIWORD(lParam), &wx, &wy);
+            rawx = wx; rawy = wy;
             wx = snap(wx, GRID_STEP);
             wy = snap(wy, GRID_STEP);
 
@@ -635,13 +637,15 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 break;
             }
 
-            int idx = sim_find_elm_at(st->sim, wx, wy);
+            int idx = sim_find_elm_at(st->sim, rawx, rawy);
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
             if (idx >= 0) {
-                /* Выключатель переключается кликом (как doSwitch в circuitjs1):
-                 * замкнут <-> разомкнут, схема пересобирается. */
+                /* Выключатель переключается кликом по центральной зоне
+                 * (как doSwitch/getSwitchRect в circuitjs1). Клик по усам
+                 * вне этой зоны — обычное выделение и перемещение. */
                 CircuitElm *e = st->sim->elms[idx];
-                if (e->type == ELM_SWITCH) {
+                if (e->type == ELM_SWITCH &&
+                    elm_switch_in_toggle_zone(e, rawx, rawy)) {
                     editor_push_undo(st->ed);
                     elm_switch_toggle(e);
                     rebuild(st, hWnd);

@@ -561,6 +561,12 @@ static void test_switch(void)
     elm_switch_toggle(s);
     check_true("после переключения разомкнут", !elm_switch_is_closed(s));
 
+    /* Зона переключения: центр (у рычага) — внутри, точка у самого контакта
+     * (вне полосы между lead1/lead2/ps) — снаружи. */
+    check_true("зона: центр внутри", elm_switch_in_toggle_zone(s, 20, 10));
+    check_true("зона: точка у вывода снаружи",
+               !elm_switch_in_toggle_zone(s, 20, 40));
+
     sim_add_elm(sim, ground_create(40, 10, 40, 10));
     CircuitElm *v = voltage_dc_create(40, 10, 10, 10);
     v->params[2] = 5.0;

@@ -37,6 +37,9 @@ CircuitElm *switch_create(int x, int y, int x2, int y2, int open);
 void elm_switch_toggle(CircuitElm *e);
 int  elm_switch_is_closed(CircuitElm *e);
 
+/* Попадает ли точка (px,py) в зону переключения выключателя. */
+int  elm_switch_in_toggle_zone(CircuitElm *e, int px, int py);
+
 /* Диод (нелинейный). */
 CircuitElm *diode_create(int x, int y, int x2, int y2);
 

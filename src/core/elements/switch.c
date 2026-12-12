@@ -125,6 +125,29 @@ void elm_switch_toggle(CircuitElm *e)
     e->flags ^= 1;
 }
 
+/* Попадает ли точка в зону переключения — прямоугольник, натянутый на
+ * lead1, lead2 и точку, смещённую от lead1 на openhs (как getSwitchRect
+ * в circuitjs1). Клик по усам вне этой зоны считается обычным кликом по
+ * элементу (выделение/перемещение), а не переключением. */
+int elm_switch_in_toggle_zone(CircuitElm *e, int px, int py)
+{
+    Point ps;
+    elm_interp_point_g(e->lead1, e->lead2, &ps, 0, SW_OPEN_HS);
+
+    int mnx = e->lead1.x, mny = e->lead1.y;
+    int mxx = e->lead1.x, mxy = e->lead1.y;
+    if (e->lead2.x < mnx) mnx = e->lead2.x;
+    if (e->lead2.y < mny) mny = e->lead2.y;
+    if (e->lead2.x > mxx) mxx = e->lead2.x;
+    if (e->lead2.y > mxy) mxy = e->lead2.y;
+    if (ps.x < mnx) mnx = ps.x;
+    if (ps.y < mny) mny = ps.y;
+    if (ps.x > mxx) mxx = ps.x;
+    if (ps.y > mxy) mxy = ps.y;
+
+    return px >= mnx && px <= mxx && py >= mny && py <= mxy;
+}
+
 int elm_switch_is_closed(CircuitElm *e)
 {
     return (e->flags & 1) == 0;
