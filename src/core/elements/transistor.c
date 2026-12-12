@@ -24,67 +24,127 @@ typedef struct TransState {
     double vcrit;
     double lastvbc, lastvbe;
     double ic, ib, ie;
+
+    /* Геометрия символа (заполняется в setPoints, как в TransistorElm). */
+    Point coll0, coll1;             /* коллектор: вывод и контакт пластины */
+    Point emit0, emit1;             /* эмиттер:  вывод и контакт пластины */
+    Point rect0, rect1, rect2, rect3;  /* углы пластины базы */
+    Point base;                     /* точка вывода базы на пластине */
+    Point arrowFrom, arrowTo;       /* концы стрелки эмиттера */
+
+    /* Фазы точек тока на трёх ветвях (аналог curcount_b/c/e). */
+    double curcount_b, curcount_c, curcount_e;
 } TransState;
 
 static void trans_set_points(CircuitElm *e)
 {
     elm_base_set_points(e);
+    TransState *st = (TransState *)e->state;
+    if (!st)
+        return;
+
+    /* Геометрия символа портирована из TransistorElm.setPoints():
+     *   pnp = +1 (NPN) / -1 (PNP), dsign — знак ориентации.
+     * Выводы коллектора/эмиттера расходятся от point2 на hs2, «пластина»
+     * базы — тонкий прямоугольник у point2. */
+    double pnp = (e->flags & 1) ? -1.0 : 1.0;
+    double dn = (e->dn == 0) ? 1.0 : e->dn;
+    int hs = 16;
+    int hs2 = (int)(hs * e->dsign * pnp);
+
+    elm_interp_point2(e->point1, e->point2, &st->coll0, &st->emit0, 1, hs2);
+
+    elm_interp_point2(e->point1, e->point2, &st->rect0, &st->rect1,
+                      1 - 16.0 / dn, hs);
+    elm_interp_point2(e->point1, e->point2, &st->rect2, &st->rect3,
+                      1 - 13.0 / dn, hs);
+    elm_interp_point2(e->point1, e->point2, &st->coll1, &st->emit1,
+                      1 - 13.0 / dn, 6 * e->dsign * pnp);
+
+    elm_interp_point(e->point1, e->point2, &st->base, 1 - 16.0 / dn);
+
+    /* Стрелка эмиттера (calcArrow в circuitjs1). */
+    if (pnp == 1) {
+        st->arrowFrom = st->emit1;
+        st->arrowTo = st->emit0;
+    } else {
+        Point pt;
+        elm_interp_point_g(e->point1, e->point2, &pt, 1 - 11.0 / dn,
+                           -5 * e->dsign * pnp);
+        st->arrowFrom = st->emit0;
+        st->arrowTo = pt;
+    }
+
     elm_set_bbox(e, 16);
+}
+
+/* Залить треугольник-стрелку: острие в b, основание на доле (1-al/|ab|)
+ * от a со смещениями ±aw (аналог calcArrow). */
+static void trans_draw_arrow(Gfx *g, Point a, Point b, double al, double aw)
+{
+    int adx = b.x - a.x, ady = b.y - a.y;
+    double l = sqrt((double)(adx * adx + ady * ady));
+    if (l < 1)
+        return;
+    Point p1, p2;
+    elm_interp_point2(a, b, &p1, &p2, 1 - al / l, aw);
+    int xs[3] = { b.x, p1.x, p2.x };
+    int ys[3] = { b.y, p1.y, p2.y };
+    g->fillPolygon(g, xs, ys, 3);
 }
 
 static void trans_draw(CircuitElm *e, Gfx *g)
 {
+    TransState *st = (TransState *)e->state;
+
+    /* Коллектор и эмиттер — от выводов к пластине. */
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[1]));
+    gfx_draw_thick_line(g, st->coll0.x, st->coll0.y, st->coll1.x, st->coll1.y);
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[2]));
+    gfx_draw_thick_line(g, st->emit0.x, st->emit0.y, st->emit1.x, st->emit1.y);
+
+    /* Стрелка эмиттера. */
+    g->setColor(g, GFX_LIGHT_GRAY);
+    trans_draw_arrow(g, st->arrowFrom, st->arrowTo, 8, 4);
+
+    /* Вывод базы. */
     g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    gfx_draw_thick_line(g, e->point1.x, e->point1.y, st->base.x, st->base.y);
 
-    Point base = elm_get_post(e, 0);
-    Point coll = elm_get_post(e, 1);
-    Point emit = elm_get_post(e, 2);
+    /* Точки тока на трёх ветвях (base, collector, emitter). */
+    elm_draw_dots(g, st->base, e->point1, st->curcount_b);
+    elm_draw_dots(g, st->coll1, st->coll0, st->curcount_c);
+    elm_draw_dots(g, st->emit1, st->emit0, st->curcount_e);
 
-    /* База -> середина базы. */
-    Point center;
-    elm_interp_point(base, coll, &center, 0.5);
-    center.x = base.x + (coll.x - base.x) / 2;
-    center.y = base.y + (coll.y - base.y) / 2;
+    /* Пластина базы — залитый прямоугольник. */
+    g->setColor(g, e->selected ? GFX_SELECT : elm_voltage_color(e->volts[0]));
+    int xs[4] = { st->rect0.x, st->rect2.x, st->rect3.x, st->rect1.x };
+    int ys[4] = { st->rect0.y, st->rect2.y, st->rect3.y, st->rect1.y };
+    g->fillPolygon(g, xs, ys, 4);
 
-    /* Окружность. */
-    g->setColor(g, GFX_GRAY);
-    g->drawOval(g, center.x - 16, center.y - 16, 32, 32);
-
-    /* Вертикальная база. */
-    Point btop, bbot;
-    elm_interp_point_g(base, coll, &btop, 0.4, 8);
-    elm_interp_point_g(base, coll, &bbot, 0.4, -8);
-    g->setColor(g, elm_voltage_color(e->volts[0]));
-    gfx_draw_thick_line(g, btop.x, btop.y, bbot.x, bbot.y);
-    gfx_draw_thick_line(g, base.x, base.y, btop.x, btop.y);
-
-    /* Коллектор и эмиттер. */
-    g->setColor(g, elm_voltage_color(e->volts[1]));
-    gfx_draw_thick_line(g, btop.x, btop.y, coll.x, coll.y);
-    g->setColor(g, elm_voltage_color(e->volts[2]));
-    gfx_draw_thick_line(g, bbot.x, bbot.y, emit.x, emit.y);
+    /* Подписи B/C/E при выделении (как в эталоне). */
+    if (e->selected && e->dy == 0) {
+        int ds = (e->dx < 0) ? -1 : 1;
+        g->setColor(g, GFX_BLACK);
+        g->setFont(g, 11, 0);
+        g->drawString(g, "B", st->base.x - 10 * ds, st->base.y - 5);
+        g->drawString(g, "C", st->coll0.x - 3 + 9 * ds, st->coll0.y + 4);
+        g->drawString(g, "E", st->emit0.x - 3 + 9 * ds, st->emit0.y + 4);
+        g->setFont(g, 12, 0);
+    }
 
     elm_draw_posts(e, g);
 }
 
-/* Позиции выводов: 0 — база (point1), 1 — коллектор, 2 — эмиттер.
- * Коллектор и эмиттер смещены перпендикулярно у point2. */
+/* Позиции выводов: 0 — база (point1), 1 — коллектор, 2 — эмиттер. */
 static Point trans_get_post(CircuitElm *e, int n)
 {
-    Point p;
+    TransState *st = (TransState *)e->state;
     if (n == 0)
         return e->point1;
-
-    double pnp = (e->flags & 1) ? -1.0 : 1.0;
-    int hs2 = (int)(16 * e->dsign * pnp);
-    if (n == 1) {
-        /* коллектор: перпендикуляр +hs2 у point2 */
-        elm_interp_point_g(e->point1, e->point2, &p, 1, hs2);
-        return p;
-    }
-    /* эмиттер: перпендикуляр -hs2 у point2 */
-    elm_interp_point_g(e->point1, e->point2, &p, 1, -hs2);
-    return p;
+    if (n == 1)
+        return st->coll0;
+    return st->emit0;
 }
 
 static int trans_post_count(CircuitElm *e)
@@ -208,6 +268,15 @@ static void trans_calc_current(CircuitElm *e)
     e->current = st->ic;   /* ток коллектора */
 }
 
+/* Обновить фазы точек на трёх ветвях независимо (как curcount_b/c/e). */
+static void trans_update_dot_count(CircuitElm *e, int running)
+{
+    TransState *st = (TransState *)e->state;
+    st->curcount_b = elm_update_dot_count_1(-st->ib, st->curcount_b, running);
+    st->curcount_c = elm_update_dot_count_1(-st->ic, st->curcount_c, running);
+    st->curcount_e = elm_update_dot_count_1(-st->ie, st->curcount_e, running);
+}
+
 static double trans_current_into_node(CircuitElm *e, int n)
 {
     TransState *st = (TransState *)e->state;
@@ -231,6 +300,7 @@ static void trans_reset(CircuitElm *e)
     e->volts[0] = e->volts[1] = e->volts[2] = 0;
     st->lastvbc = st->lastvbe = 0;
     e->curcount = 0;
+    st->curcount_b = st->curcount_c = st->curcount_e = 0;
 }
 
 static void trans_destroy(CircuitElm *e)
@@ -285,6 +355,7 @@ CircuitElm *transistor_create(int x, int y, int x2, int y2, int pnp)
     e->getPostCount = trans_post_count;
     e->getPost = trans_get_post;
     e->nonLinear = trans_non_linear;
+    e->updateDotCount = trans_update_dot_count;
     e->setNodeVoltage = elm_default_set_node_voltage;
     e->dump = trans_dump;
     e->destroy = trans_destroy;

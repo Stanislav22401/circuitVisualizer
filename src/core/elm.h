@@ -95,6 +95,9 @@ struct CircuitElm {
      * Нужен для вычисления токов проводов, где ток нельзя получить из
      * разности потенциалов. */
     double (*getCurrentIntoNode)(CircuitElm *e, int n);
+    /* Обновить фазу точек тока (по умолчанию — по e->current). Элементы с
+     * несколькими независимыми ветвями (транзистор) переопределяют это. */
+    void (*updateDotCount)(CircuitElm *e, int running);
     void (*dump)(CircuitElm *e, char *buf, size_t n);
     void (*destroy)(CircuitElm *e);
 };
@@ -126,6 +129,9 @@ void elm_interp_point(Point a, Point b, Point *c, double f);
 
 /* Линейная интерполяция с перпендикулярным смещением g. */
 void elm_interp_point_g(Point a, Point b, Point *c, double f, double g);
+
+/* Две точки: доля f вдоль (a,b) со смещениями +g и -g перпендикулярно. */
+void elm_interp_point2(Point a, Point b, Point *c, Point *d, double f, double g);
 
 /* Установить ограничивающий прямоугольник от point1/point2 с запасом hs. */
 void elm_set_bbox(CircuitElm *e, int hs);
@@ -188,6 +194,9 @@ GfxColor elm_body_color(Gfx *g, double v, double i);
 /* Обновить накопленную фазу точек (curcount) по току элемента.
  * running — идёт ли симуляция (иначе фаза не меняется). */
 void elm_update_dot_count(CircuitElm *e, int running);
+
+/* Обновить один счётчик точек по току cur (аналог updateDotCount). */
+double elm_update_dot_count_1(double cur, double cc, int running);
 
 /* Нарисовать движущиеся точки вдоль отрезка (a,b) с фазой pos. */
 void elm_draw_dots(Gfx *g, Point a, Point b, double pos);

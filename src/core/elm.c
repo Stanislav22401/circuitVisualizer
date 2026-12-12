@@ -31,6 +31,17 @@ void elm_interp_point_g(Point a, Point b, Point *c, double f, double g)
     c->y = (int)floor(a.y * (1 - f) + b.y * f + g * gy + .48);
 }
 
+void elm_interp_point2(Point a, Point b, Point *c, Point *d, double f, double g)
+{
+    int gx = b.y - a.y;
+    int gy = a.x - b.x;
+    g /= sqrt((double)(gx * gx + gy * gy));
+    c->x = (int)floor(a.x * (1 - f) + b.x * f + g * gx + .48);
+    c->y = (int)floor(a.y * (1 - f) + b.y * f + g * gy + .48);
+    d->x = (int)floor(a.x * (1 - f) + b.x * f - g * gx + .48);
+    d->y = (int)floor(a.y * (1 - f) + b.y * f - g * gy + .48);
+}
+
 void elm_set_bbox(CircuitElm *e, int hs)
 {
     int x1 = e->point1.x, y1 = e->point1.y;
@@ -274,6 +285,11 @@ void elm_draw_posts(CircuitElm *e, Gfx *g)
 
 void elm_update_dot_count(CircuitElm *e, int running)
 {
+    /* Элементы с несколькими ветвями (транзистор) ведут счётчики сами. */
+    if (e->updateDotCount) {
+        e->updateDotCount(e, running);
+        return;
+    }
     if (!running)
         return;
     double cadd = e->current * ELM_CURRENT_MULT;
@@ -285,6 +301,21 @@ void elm_update_dot_count(CircuitElm *e, int running)
         e->curcount = 0;
     cadd = fmod(cadd, 8.0);
     e->curcount += cadd;
+}
+
+/* Обновить один счётчик точек: cur — ток, cc — прежнее значение (аналог
+ * updateDotCount в circuitjs1). Возвращает новое значение. */
+double elm_update_dot_count_1(double cur, double cc, int running)
+{
+    if (!running)
+        return cc;
+    double cadd = cur * ELM_CURRENT_MULT;
+    if (cadd > 6 || cadd < -6)
+        return CURRENT_TOO_FAST;
+    if (cc == CURRENT_TOO_FAST)
+        cc = 0;
+    cadd = fmod(cadd, 8.0);
+    return cc + cadd;
 }
 
 void elm_draw_dots(Gfx *g, Point a, Point b, double pos)

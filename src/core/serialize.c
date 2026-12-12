@@ -86,8 +86,13 @@ CircuitElm *elm_from_dump(const char *line)
         return NULL;
     }
 
-    if (e)
+    if (e) {
         e->flags = flags;
+        /* Флаги могут влиять на геометрию символа (например, NPN/PNP у
+         * транзистора) — пересчитываем точки после их установки. */
+        if (e->setPoints)
+            e->setPoints(e);
+    }
     return e;
 }
 
