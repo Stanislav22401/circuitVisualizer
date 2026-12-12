@@ -17,6 +17,8 @@ Editor *editor_create(CircuitSim *sim)
     ed->sim = sim;
     ed->scale = 1.0;
     ed->pendingType = 0;
+    ed->dragPost = -1;
+    ed->dragPostElm = -1;
     return ed;
 }
 
@@ -296,6 +298,38 @@ void editor_cancel_select(Editor *ed)
     free(ed->selBase);
     ed->selBase = NULL;
     ed->selBaseCount = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Перетаскивание вывода-ручки                                         */
+/* ------------------------------------------------------------------ */
+
+void editor_begin_drag_post(Editor *ed, int elmIndex, int post)
+{
+    ed->dragPostElm = elmIndex;
+    ed->dragPost = post;
+}
+
+void editor_drag_post_to(Editor *ed, int x, int y)
+{
+    if (ed->dragPost < 0 || ed->dragPostElm < 0 ||
+        ed->dragPostElm >= ed->sim->elmCount)
+        return;
+    CircuitElm *e = ed->sim->elms[ed->dragPostElm];
+    int dx = x - ed->dragLastX;
+    int dy = y - ed->dragLastY;
+    if (dx == 0 && dy == 0)
+        return;
+    elm_move_point(e, ed->dragPost, dx, dy);
+    ed->dragLastX = x;
+    ed->dragLastY = y;
+    ed->dirty = 1;
+}
+
+void editor_end_drag_post(Editor *ed)
+{
+    ed->dragPost = -1;
+    ed->dragPostElm = -1;
 }
 
 void editor_delete_selection(Editor *ed)

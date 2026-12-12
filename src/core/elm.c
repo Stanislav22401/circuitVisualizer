@@ -133,6 +133,52 @@ void elm_flip(CircuitElm *e)
         e->setPoints(e);
 }
 
+void elm_move_point(CircuitElm *e, int n, int dx, int dy)
+{
+    /* Защита от нулевого размера (как movePoint в circuitjs1). */
+    int oldx = e->x, oldy = e->y, oldx2 = e->x2, oldy2 = e->y2;
+
+    /* noDiagonal: элемент остаётся строго горизонтальным/вертикальным. */
+    if (e->noDiagonal) {
+        if (e->x == e->x2)
+            dx = 0;
+        else
+            dy = 0;
+    }
+
+    if (n == 0) {
+        e->x += dx;  e->y += dy;
+    } else {
+        e->x2 += dx; e->y2 += dy;
+    }
+
+    if (e->x == e->x2 && e->y == e->y2) {
+        e->x = oldx;  e->y = oldy;
+        e->x2 = oldx2; e->y2 = oldy2;
+    }
+
+    if (e->setPoints)
+        e->setPoints(e);
+}
+
+int elm_handle_grabbed(CircuitElm *e, int px, int py, int deltaSq, int minSize)
+{
+    int dx = e->x2 - e->x, dy = e->y2 - e->y;
+    if (dx * dx + dy * dy < minSize)
+        return -1;
+
+    int d0x = px - e->x, d0y = py - e->y;
+    if (d0x * d0x + d0y * d0y <= deltaSq)
+        return 0;
+
+    if (e->getPostCount ? e->getPostCount(e) > 1 : 1) {
+        int d1x = px - e->x2, d1y = py - e->y2;
+        if (d1x * d1x + d1y * d1y <= deltaSq)
+            return 1;
+    }
+    return -1;
+}
+
 void elm_reset(CircuitElm *e)
 {
     int n = e->getPostCount ? e->getPostCount(e) : ELM_MAX_POSTS;

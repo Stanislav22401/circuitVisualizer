@@ -154,6 +154,17 @@ void elm_rotate(CircuitElm *e);
 /* Поменять местами выводы (отражение). */
 void elm_flip(CircuitElm *e);
 
+/* Переместить конец n (0 — point1, 1 — point2) на (dx,dy) и пересчитать
+ * геометрию. Аналог movePoint в circuitjs1. У элементов с noDiagonal
+ * движение ограничивается одной осью, а нулевой размер запрещён. */
+void elm_move_point(CircuitElm *e, int n, int dx, int dy);
+
+/* Вернуть номер конца (0/1), если точка (px,py) близко к нему (в пределах
+ * deltaSq по квадрату расстояния), иначе -1. Аналог
+ * getHandleGrabbedClose в circuitjs1: у элементов короче minSize выводы
+ * не «хватаются». */
+int elm_handle_grabbed(CircuitElm *e, int px, int py, int deltaSq, int minSize);
+
 /* Сбросить напряжения и ток. */
 void elm_reset(CircuitElm *e);
 

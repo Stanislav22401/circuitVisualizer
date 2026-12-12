@@ -45,6 +45,10 @@ typedef struct AppState {
     int  spaceDown;      /* пробел зажат (панорамирование) */
     int  panning;        /* средняя кнопка/пробел + ЛКМ */
 
+    /* Ручка-вывод под курсором (для подсветки при наведении). */
+    int  hoverHandleElm;   /* элемент под курсором, чья ручка «хватается» */
+    int  hoverHandlePost;  /* 0/1 — какая ручка, -1 — нет */
+
     /* Симуляция. */
     int  running;        /* идёт ли расчёт */
     int  iterPerFrame;   /* итераций на кадр (скорость) */
@@ -237,6 +241,12 @@ static void do_save(AppState *st, HWND hWnd, int saveAs)
 /* Отступ под кнопками (совпадает с естественной высотой панели в одну
  * строку: кнопки 30px, окно 34px). */
 #define TOOLBAR_BOTTOM_MARGIN 4
+
+/* Захват вывода-ручки: радиус в мировых пикселях и минимальная длина
+ * элемента, у которого выводы «хватаются» (аналоги POSTGRABSQ и
+ * MINPOSTGRABSIZE в circuitjs1). */
+#define POST_GRAB_SQ    64
+#define POST_MIN_SIZE   256
 
 static void toolbar_relayout(AppState *st);
 
@@ -581,6 +591,37 @@ static void render_scene(HDC hdc, AppState *st)
                     e->bbox[2] - e->bbox[0], e->bbox[3] - e->bbox[1]);
     }
 
+    /* Ручки-выводы выделенных элементов (для изменения размера). Квадрат
+     * чуть больше у ручки под курсором (как drawHandles в circuitjs1).
+     * Ручки — в точках (x,y) и (x2,y2), как в эталоне. */
+    for (int i = 0; i < st->ed->selCount; i++) {
+        int ei = st->ed->selection[i];
+        CircuitElm *e = st->sim->elms[ei];
+        int two = (e->getPostCount ? e->getPostCount(e) : 2) > 1;
+        int hx[2] = { e->x, e->x2 };
+        int hy[2] = { e->y, e->y2 };
+        for (int p = 0; p < (two ? 2 : 1); p++) {
+            int hl = (st->hoverHandleElm == ei && st->hoverHandlePost == p);
+            int r = hl ? 5 : 3;
+            g->setColor(g, GFX_SELECT);
+            g->fillRect(g, hx[p] - r, hy[p] - r, 2 * r, 2 * r);
+        }
+    }
+    /* Ручки элемента под курсором, если он не выделен — чтобы было видно,
+     * что за вывод можно потянуть. */
+    if (st->hoverHandleElm >= 0 &&
+        !editor_is_selected(st->ed, st->hoverHandleElm)) {
+        CircuitElm *e = st->sim->elms[st->hoverHandleElm];
+        int two = (e->getPostCount ? e->getPostCount(e) : 2) > 1;
+        int hx[2] = { e->x, e->x2 };
+        int hy[2] = { e->y, e->y2 };
+        for (int p = 0; p < (two ? 2 : 1); p++) {
+            int r = (st->hoverHandlePost == p) ? 5 : 3;
+            g->setColor(g, GFX_SELECT);
+            g->fillRect(g, hx[p] - r, hy[p] - r, 2 * r, 2 * r);
+        }
+    }
+
     /* «Призрак» добавляемого элемента. */
     CircuitElm *ghost = editor_make_ghost(st->ed);
     if (ghost) {
@@ -634,6 +675,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         st->iterPerFrame = 1;
         st->showDots = 1;
         st->showCurrent = 0;
+        st->hoverHandleElm = -1;
+        st->hoverHandlePost = -1;
         st->scope = scope_create();
         scope_attach_sim(st->scope, st->sim);
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)st);
@@ -743,6 +786,30 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
             int idx = sim_find_elm_at(st->sim, rawx, rawy);
             int ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+
+            /* Захват вывода-ручки: если клик рядом с концом элемента,
+             * начинаем тянуть именно этот конец (изменение размера), а не
+             * перемещать элемент целиком (как MODE_DRAG_POST в circuitjs1). */
+            int postElm = -1, postNum = -1;
+            for (int i = st->sim->elmCount - 1; i >= 0; i--) {
+                int p = elm_handle_grabbed(st->sim->elms[i], rawx, rawy,
+                                           POST_GRAB_SQ, POST_MIN_SIZE);
+                if (p >= 0) {
+                    postElm = i;
+                    postNum = p;
+                    break;
+                }
+            }
+            if (postElm >= 0) {
+                editor_select(st->ed, postElm, 0);
+                editor_push_undo(st->ed);
+                editor_begin_drag_post(st->ed, postElm, postNum);
+                st->ed->dragLastX = wx;
+                st->ed->dragLastY = wy;
+                invalidate_canvas(st, hWnd);
+                break;
+            }
+
             if (idx >= 0) {
                 /* Выключатель переключается кликом по центральной зоне
                  * (как doSwitch/getSwitchRect в circuitjs1). Клик по усам
@@ -796,6 +863,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         if (st) {
             if (st->ed->selecting)
                 editor_end_select(st->ed);
+            if (st->ed->dragPost >= 0)
+                editor_end_drag_post(st->ed);
             st->ed->dragging = 0;
             st->panning = 0;
             invalidate_canvas(st, hWnd);
@@ -841,6 +910,13 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 break;
             }
 
+            /* Перетаскивание вывода-ручки. */
+            if (st->ed->dragPost >= 0) {
+                editor_drag_post_to(st->ed, wx, wy);
+                rebuild(st, hWnd);
+                break;
+            }
+
             if (st->panning || (st->spaceDown && (wParam & MK_LBUTTON))) {
                 /* Панорамирование. */
                 st->ed->originX += (wx - st->ed->dragLastX) *
@@ -863,6 +939,22 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                     st->ed->dragLastX = sx;
                     st->ed->dragLastY = sy;
                     rebuild(st, hWnd);
+                }
+                break;
+            }
+
+            /* Подсветка ручки-вывода под курсором. */
+            {
+                int he = -1, hp = -1;
+                for (int i = st->sim->elmCount - 1; i >= 0; i--) {
+                    int p = elm_handle_grabbed(st->sim->elms[i], wx, wy,
+                                               POST_GRAB_SQ, POST_MIN_SIZE);
+                    if (p >= 0) { he = i; hp = p; break; }
+                }
+                if (he != st->hoverHandleElm || hp != st->hoverHandlePost) {
+                    st->hoverHandleElm = he;
+                    st->hoverHandlePost = hp;
+                    invalidate_canvas(st, hWnd);
                 }
             }
         }

@@ -153,6 +153,43 @@ static void test_move(void)
     sim_destroy(sim);
 }
 
+/* Изменение размера перетаскиванием вывода-ручки. */
+static void test_drag_post(void)
+{
+    printf("Редактор: перетаскивание вывода (размер)\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    CircuitElm *e = elm_create(ELM_RESISTOR, 100, 100, 132, 100);
+    sim_add_elm(sim, e);
+
+    /* Ручка второго вывода «хватается» рядом с (132,100). */
+    check_true("ручка у конца 1 найдена",
+               elm_handle_grabbed(e, 130, 100, 64, 256) == 1);
+    check_true("ручка у конца 0 найдена",
+               elm_handle_grabbed(e, 101, 100, 64, 256) == 0);
+    check_true("вдали от выводов ручки нет",
+               elm_handle_grabbed(e, 116, 100, 64, 256) == -1);
+
+    /* Тянем второй вывод на +32 по X — элемент растягивается. */
+    editor_begin_drag_post(ed, 0, 1);
+    ed->dragLastX = 132; ed->dragLastY = 100;
+    editor_drag_post_to(ed, 164, 100);
+    check_true("конец растянут до 164", e->x2 == 164 && e->x == 100);
+    editor_end_drag_post(ed);
+    check_true("перетаскивание завершено", ed->dragPost == -1);
+
+    /* Нулевой размер запрещён. */
+    editor_begin_drag_post(ed, 0, 1);
+    ed->dragLastX = 164; ed->dragLastY = 100;
+    editor_drag_post_to(ed, 100, 100);
+    check_true("нулевой размер не допущен", e->x2 != e->x);
+    editor_end_drag_post(ed);
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
 /* Выделение рамкой. */
 static void test_select_rect(void)
 {
@@ -410,6 +447,8 @@ int main(void)
     test_delete();
     printf("\n");
     test_move();
+    printf("\n");
+    test_drag_post();
     printf("\n");
     test_select_rect();
     printf("\n");
