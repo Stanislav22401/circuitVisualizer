@@ -23,7 +23,9 @@ static void switch_set_points(CircuitElm *e)
 {
     elm_base_set_points(e);
     elm_calc_leads(e, 32);
-    elm_set_bbox(e, 16);
+    /* Область переключения по клику = bbox. Запас вдвое меньше обычного,
+     * чтобы клик по выключателю не задевал соседние элементы. */
+    elm_set_bbox(e, 8);
 }
 
 static void switch_draw(CircuitElm *e, Gfx *g)
