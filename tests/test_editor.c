@@ -160,8 +160,8 @@ static void test_rotate(void)
     sim_add_elm(sim, e);
     editor_select(ed, 0, 0);
     editor_rotate_selection(ed);
-    /* (dx,dy)=(32,0) -> (0,-32): x2=100, y2=68. */
-    check_true("повёрнут на 90°", e->x2 == 100 && e->y2 == 68);
+    /* (dx,dy)=(32,0) -> (0,32): x2=100, y2=132. */
+    check_true("повёрнут на 90° по часовой", e->x2 == 100 && e->y2 == 132);
 
     editor_destroy(ed);
     sim_destroy(sim);

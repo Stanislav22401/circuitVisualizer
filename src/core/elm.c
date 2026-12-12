@@ -101,11 +101,12 @@ int elm_contains(CircuitElm *e, int px, int py)
 
 void elm_rotate(CircuitElm *e)
 {
-    /* Поворот на 90° вокруг первой точки: (dx,dy) -> (dy,-dx). */
+    /* Поворот на 90° по часовой стрелке вокруг первой точки:
+     * (dx,dy) -> (-dy,dx) (экранные координаты, ось Y вниз). */
     int dx = e->x2 - e->x;
     int dy = e->y2 - e->y;
-    e->x2 = e->x + dy;
-    e->y2 = e->y - dx;
+    e->x2 = e->x - dy;
+    e->y2 = e->y + dx;
     if (e->setPoints)
         e->setPoints(e);
 }
