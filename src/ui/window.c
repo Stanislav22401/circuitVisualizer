@@ -457,7 +457,7 @@ static void update_status(AppState *st)
         mode = modeBuf;
     }
     swprintf(buf, 160, L"%ls | %ls | шагов/кадр: %d | t = %.6g с | элементов: %d",
-             st->running ? L"▶ работает" : L"■ остановлено",
+             st->running ? L"работает" : L"остановлено",
              mode, st->iterPerFrame, st->sim->t, st->sim->elmCount);
     SendMessageW(st->hStatus, SB_SETTEXTW, 0, (LPARAM)buf);
 }
