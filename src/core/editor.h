@@ -33,6 +33,13 @@ typedef struct Editor {
     int  pendingX, pendingY;       /* первая точка (закреплена) */
     int  pendingEndX, pendingEndY; /* текущая вторая точка (следует за курсором) */
 
+    /* Выделение рамкой (rubber-band). */
+    int  selecting;                /* идёт протягивание рамки */
+    int  selRectX0, selRectY0;     /* первый угол рамки (мировые координаты) */
+    int  selRectX1, selRectY1;     /* текущий угол рамки */
+    int *selBase;                  /* выделение до начала рамки (для Ctrl) */
+    int  selBaseCount;
+
     /* Буфер копирования (текст). */
     char clip[EDITOR_CLIP_MAX * 64];
     int  clipLen;
@@ -92,6 +99,20 @@ void editor_cancel_add(Editor *ed);
 
 /* Построить временный элемент-«призрак» для отрисовки (или NULL). */
 CircuitElm *editor_make_ghost(Editor *ed);
+
+/* Начать выделение рамкой от точки (x,y) (мировые координаты).
+ * add — добавить к текущему выделению (Ctrl), иначе заменить. */
+void editor_begin_select(Editor *ed, int x, int y, int add);
+
+/* Обновить второй угол рамки. */
+void editor_select_move(Editor *ed, int x, int y);
+
+/* Завершить выделение рамкой: выделить все элементы, чей bbox пересекает
+ * рамку. */
+void editor_end_select(Editor *ed);
+
+/* Отменить выделение рамкой (без изменения выделения). */
+void editor_cancel_select(Editor *ed);
 
 /* Удалить выделенные. */
 void editor_delete_selection(Editor *ed);

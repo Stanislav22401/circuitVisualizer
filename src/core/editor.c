@@ -28,6 +28,7 @@ void editor_destroy(Editor *ed)
         free(ed->undo[i]);
     for (int i = 0; i < ed->redoTop; i++)
         free(ed->redo[i]);
+    free(ed->selBase);
     free(ed->selection);
     free(ed);
 }
@@ -226,6 +227,75 @@ CircuitElm *editor_make_ghost(Editor *ed)
     return elm_create(ed->pendingType,
                       ed->pendingX, ed->pendingY,
                       ed->pendingEndX, ed->pendingEndY);
+}
+
+/* ------------------------------------------------------------------ */
+/* Выделение рамкой (rubber-band)                                      */
+/* ------------------------------------------------------------------ */
+
+void editor_begin_select(Editor *ed, int x, int y, int add)
+{
+    ed->selecting = 1;
+    ed->selRectX0 = ed->selRectX1 = x;
+    ed->selRectY0 = ed->selRectY1 = y;
+
+    /* Сохраняем прежнее выделение, если добавляем (Ctrl). */
+    free(ed->selBase);
+    ed->selBase = NULL;
+    ed->selBaseCount = 0;
+    if (add && ed->selCount > 0) {
+        ed->selBase = (int *)malloc((size_t)ed->selCount * sizeof(int));
+        if (ed->selBase) {
+            memcpy(ed->selBase, ed->selection,
+                   (size_t)ed->selCount * sizeof(int));
+            ed->selBaseCount = ed->selCount;
+        }
+    }
+}
+
+void editor_select_move(Editor *ed, int x, int y)
+{
+    if (!ed->selecting)
+        return;
+    ed->selRectX1 = x;
+    ed->selRectY1 = y;
+}
+
+void editor_end_select(Editor *ed)
+{
+    if (!ed->selecting)
+        return;
+    ed->selecting = 0;
+
+    int x1 = ed->selRectX0 < ed->selRectX1 ? ed->selRectX0 : ed->selRectX1;
+    int x2 = ed->selRectX0 > ed->selRectX1 ? ed->selRectX0 : ed->selRectX1;
+    int y1 = ed->selRectY0 < ed->selRectY1 ? ed->selRectY0 : ed->selRectY1;
+    int y2 = ed->selRectY0 > ed->selRectY1 ? ed->selRectY0 : ed->selRectY1;
+
+    /* Начинаем с базового выделения (при Ctrl) или с пустого. */
+    ed->selCount = 0;
+    for (int i = 0; i < ed->selBaseCount; i++)
+        editor_select(ed, ed->selBase[i], 1);
+
+    /* Добавляем элементы, чей bbox пересекает рамку (как selectRect). */
+    for (int i = 0; i < ed->sim->elmCount; i++) {
+        CircuitElm *e = ed->sim->elms[i];
+        if (e->bbox[0] <= x2 && e->bbox[2] >= x1 &&
+            e->bbox[1] <= y2 && e->bbox[3] >= y1)
+            editor_select(ed, i, 1);
+    }
+
+    free(ed->selBase);
+    ed->selBase = NULL;
+    ed->selBaseCount = 0;
+}
+
+void editor_cancel_select(Editor *ed)
+{
+    ed->selecting = 0;
+    free(ed->selBase);
+    ed->selBase = NULL;
+    ed->selBaseCount = 0;
 }
 
 void editor_delete_selection(Editor *ed)

@@ -153,6 +153,44 @@ static void test_move(void)
     sim_destroy(sim);
 }
 
+/* Выделение рамкой. */
+static void test_select_rect(void)
+{
+    printf("Редактор: выделение рамкой\n");
+    CircuitSim *sim;
+    Editor *ed = make_editor(&sim);
+
+    /* Три резистора: два рядом, один в стороне. */
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 0, 0, 32, 0));
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 0, 50, 32, 50));
+    sim_add_elm(sim, elm_create(ELM_RESISTOR, 200, 200, 232, 200));
+
+    /* Рамка накрывает первые два. */
+    editor_begin_select(ed, -10, -10, 0);
+    editor_select_move(ed, 50, 70);
+    editor_end_select(ed);
+    check_true("рамкой выделены 2 элемента", ed->selCount == 2);
+    check_true("элемент 0 выделен", editor_is_selected(ed, 0));
+    check_true("элемент 1 выделен", editor_is_selected(ed, 1));
+    check_true("элемент 2 не выделен", !editor_is_selected(ed, 2));
+
+    /* Ctrl+рамка добавляет к текущему выделению. */
+    editor_begin_select(ed, 190, 190, 1);
+    editor_select_move(ed, 250, 250);
+    editor_end_select(ed);
+    check_true("Ctrl+рамка добавила третий", ed->selCount == 3);
+
+    /* Рамка без Ctrl заменяет выделение. */
+    editor_begin_select(ed, 190, 190, 0);
+    editor_select_move(ed, 250, 250);
+    editor_end_select(ed);
+    check_true("рамка заменила выделение", ed->selCount == 1);
+    check_true("остался только элемент 2", editor_is_selected(ed, 2));
+
+    editor_destroy(ed);
+    sim_destroy(sim);
+}
+
 /* Поворот. */
 static void test_rotate(void)
 {
@@ -372,6 +410,8 @@ int main(void)
     test_delete();
     printf("\n");
     test_move();
+    printf("\n");
+    test_select_rect();
     printf("\n");
     test_rotate();
     printf("\n");

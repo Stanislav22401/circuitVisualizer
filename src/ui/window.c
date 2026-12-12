@@ -589,6 +589,17 @@ static void render_scene(HDC hdc, AppState *st)
         elm_destroy(ghost);
     }
 
+    /* Рамка выделения (rubber-band). */
+    if (st->ed->selecting) {
+        int x1 = st->ed->selRectX0 < st->ed->selRectX1 ? st->ed->selRectX0 : st->ed->selRectX1;
+        int x2 = st->ed->selRectX0 > st->ed->selRectX1 ? st->ed->selRectX0 : st->ed->selRectX1;
+        int y1 = st->ed->selRectY0 < st->ed->selRectY1 ? st->ed->selRectY0 : st->ed->selRectY1;
+        int y2 = st->ed->selRectY0 > st->ed->selRectY1 ? st->ed->selRectY0 : st->ed->selRectY1;
+        g->setColor(g, GFX_SELECT);
+        g->setLineWidth(g, 1.0);
+        g->drawRect(g, x1, y1, x2 - x1, y2 - y1);
+    }
+
     gfx_gdi_destroy(g);
 
     BitBlt(hdc, 0, 0, st->clientW, st->clientH, memDC, 0, 0, SRCCOPY);
@@ -752,8 +763,10 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 st->ed->dragLastX = wx;
                 st->ed->dragLastY = wy;
                 editor_push_undo(st->ed);
-            } else if (!ctrl) {
-                editor_clear_selection(st->ed);
+            } else {
+                /* Пустое место: начинаем выделение рамкой (как selectArea
+                 * в circuitjs1). Ctrl добавляет к текущему выделению. */
+                editor_begin_select(st->ed, rawx, rawy, ctrl);
             }
             invalidate_canvas(st, hWnd);
         }
@@ -781,8 +794,11 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
     case WM_LBUTTONUP:
         if (st) {
+            if (st->ed->selecting)
+                editor_end_select(st->ed);
             st->ed->dragging = 0;
             st->panning = 0;
+            invalidate_canvas(st, hWnd);
         }
         return 0;
 
@@ -814,6 +830,13 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             if (st->ed->adding) {
                 editor_add_move(st->ed,
                                 snap(wx, GRID_STEP), snap(wy, GRID_STEP));
+                invalidate_canvas(st, hWnd);
+                break;
+            }
+
+            /* Выделение рамкой. */
+            if (st->ed->selecting) {
+                editor_select_move(st->ed, wx, wy);
                 invalidate_canvas(st, hWnd);
                 break;
             }
@@ -991,6 +1014,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 editor_cancel_add(st->ed);
                 palette_highlight(st);
             }
+            editor_cancel_select(st->ed);
             for (int i = 0; i < st->sim->elmCount; i++)
                 if (st->sim->elms[i]->reset)
                     st->sim->elms[i]->reset(st->sim->elms[i]);
