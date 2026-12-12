@@ -910,9 +910,10 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 break;
             }
 
-            /* Перетаскивание вывода-ручки. */
+            /* Перетаскивание вывода-ручки (с привязкой к сетке). */
             if (st->ed->dragPost >= 0) {
-                editor_drag_post_to(st->ed, wx, wy);
+                editor_drag_post_to(st->ed,
+                                    snap(wx, GRID_STEP), snap(wy, GRID_STEP));
                 rebuild(st, hWnd);
                 break;
             }
