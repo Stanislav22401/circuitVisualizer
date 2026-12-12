@@ -45,6 +45,7 @@
 #define DEFAULT_WINDOW_H    768
 #define GRID_STEP           16      /* шаг сетки в пикселях по умолчанию */
 #define TIMER_SIMULATION    1       /* идентификатор таймера симуляции */
+#define TIMER_SIM_MS        16      /* интервал таймера симуляции, мс (~60 FPS) */
 
 /* ------------------------------------------------------------------ */
 /* UI: главное окно (ui/window.c)                                      */
@@ -61,5 +62,9 @@ struct CircuitElm;
 int  dialog_edit_param(HWND hWnd, struct CircuitElm *elm, int paramIndex);
 void dialog_about(HWND hWnd);
 void dialog_shortcuts(HWND hWnd);
+
+/* Диалог скорости: вернуть новое значение шагов на кадр или 0 при отмене.
+ * frameDt — интервал кадров таймера (с), timeStep — шаг модельного времени. */
+int  dialog_speed(HWND hWnd, int current, double frameDt, double timeStep);
 
 #endif /* APP_H */

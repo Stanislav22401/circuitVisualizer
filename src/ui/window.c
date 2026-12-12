@@ -686,7 +686,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         create_toolbar(hWnd, hInst, st);
         create_status(hWnd, hInst, st);
         scope_window_register(hInst);
-        SetTimer(hWnd, TIMER_SIMULATION, 16, NULL);   /* ~60 FPS */
+        SetTimer(hWnd, TIMER_SIMULATION, TIMER_SIM_MS, NULL);   /* ~60 FPS */
         file_update_title(hWnd, &st->doc);
         update_status(st);
         return 0;
@@ -1124,12 +1124,17 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             run_circuit(st->sim);
             invalidate_canvas(st, hWnd);
             break;
-        case IDM_SIM_SPEEDUP:
-            if (st->iterPerFrame < 64) st->iterPerFrame++;
+        case IDM_SIM_SPEED: {
+            /* Диалог скорости: шагов на кадр. Реальному времени
+             * соответствует iter ≈ (интервал кадров) / (шаг времени). */
+            int v = dialog_speed(hWnd, st->iterPerFrame,
+                                 TIMER_SIM_MS / 1000.0, st->sim->timeStep);
+            if (v >= 1) {
+                st->iterPerFrame = v;
+                update_status(st);
+            }
             break;
-        case IDM_SIM_SPEEDDOWN:
-            if (st->iterPerFrame > 1) st->iterPerFrame--;
-            break;
+        }
 
         /* Меню «Вид». */
         case IDM_VIEW_GRID:

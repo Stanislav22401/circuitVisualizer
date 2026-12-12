@@ -38,8 +38,7 @@
 #define IDM_SIM_RUN         2201
 #define IDM_SIM_RESET       2202
 #define IDM_SIM_STEP        2203
-#define IDM_SIM_SPEEDUP     2204
-#define IDM_SIM_SPEEDDOWN   2205
+#define IDM_SIM_SPEED       2204   /* диалог скорости (шагов на кадр) */
 
 #define IDM_VIEW_GRID       2301
 #define IDM_VIEW_VALUES     2302
@@ -75,5 +74,11 @@
 #define IDC_PARAM_UNIT      1602
 #define IDC_PARAM_OK        1603
 #define IDC_PARAM_CANCEL    1604
+
+/* Диалог скорости симуляции. */
+#define IDD_SPEED           201
+#define IDC_SPEED_EDIT      1610
+#define IDC_SPEED_INFO      1611
+#define IDC_SPEED_HINT      1612
 
 #endif /* RESOURCE_H */
