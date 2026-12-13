@@ -126,5 +126,5 @@ tests/          — тесты
 
 ## Лицензия
 
-GNU General Public License, версия 2 (GPL-2.0). Полный текст — в файле
-[LICENSE](LICENSE). Математика расчёта основана на CircuitJS1 (GPL-2.0).
+GNU General Public License, версия 2 (GPL-2.0).
+Математика расчёта основана на CircuitJS1 (GPL-2.0).
