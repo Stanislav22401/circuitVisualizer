@@ -1,13 +1,19 @@
 /*
  * ui/scope.c — окно осциллографа.
  *
- * Отдельное окно. Сверху — панель управления (добавить напряжение/ток,
- * очистить данные, удалить каналы, цена деления «ед/дел»), ниже — список
- * источников (checkbox «показывать» + кнопка «Удалить»), ещё ниже — график.
+ * Разметка сверху вниз:
+ *   - панель управления: «Добавить напряжение», «Добавить ток»,
+ *     «Очистить данные», «Удалить каналы», поля «Диапазон, с» и «ед/дел»;
+ *   - график фиксированной высоты;
+ *   - список источников (checkbox «показывать» + кнопка «Удалить»),
+ *     который растёт вниз и НЕ уменьшает высоту графика.
  *
- * Данные берутся из core/scope (модель). Горизонтальная ось — время:
- * точка = интервал sampleDt, для каждой точки хранятся min/max, поэтому
- * быстрые сигналы рисуются вертикальной полосой, а не зигзагом.
+ * Окно осциллографа — owned-окно (WS_EX_TOOLWINDOW), поэтому GetParent()
+ * возвращает NULL; команды «Добавить …» переадресуются владельцу по
+ * сохранённому hOwner (GW_OWNER).
+ *
+ * Данные берутся из core/scope. Горизонтальная ось — время: диапазон
+ * захвата (timeRange) задаёт пользователь, число точек — ширина графика.
  */
 #include "ui/scope.h"
 
@@ -35,22 +41,27 @@ static const GfxColor CH_COLORS[SCOPE_MAX_CHANNELS] = {
 #define IDC_SC_CLEAR  3
 #define IDC_SC_REMOVE 4
 #define IDC_SC_UPDIV  5
+#define IDC_SC_RANGE  6
 #define IDC_SC_CHK(i) (100 + (i))   /* checkbox канала i */
 #define IDC_SC_DEL(i) (200 + (i))   /* кнопка «Удалить» канала i */
 
-#define TOOLBAR_H 26
-#define ROW_H     22
+#define TOOLBAR_H  28
+#define GRAPH_H    240   /* фиксированная высота графика */
+#define ROW_H      22
+#define SCOPE_CLIENT_W 704  /* фиксированная ширина клиентской области */
 
 /* Состояние окна осциллографа. */
 typedef struct ScopeWindow {
     Scope *scope;
     HWND   hWnd;
+    HWND   hOwner;          /* окно-владелец (для переадресации команд) */
     int    clientW, clientH;
     int    cursorX;         /* позиция курсора считывания, -1 — нет */
 
     /* Дочерние элементы управления. */
     HWND   hAddV, hAddI, hClear, hRemove;
     HWND   hUpDivLabel, hUpDiv;
+    HWND   hRangeLabel, hRange;
     HWND   hChk[SCOPE_MAX_CHANNELS];
     HWND   hDel[SCOPE_MAX_CHANNELS];
     int    shownChannels;   /* сколько строк построено (-1 — ещё не строили) */
@@ -102,10 +113,11 @@ static const char *ch_unit(const ScopeChannel *ch)
     return ch->signal == SCOPE_CURRENT ? "A" : "V";
 }
 
-/* Верхняя граница области графика (ниже панели и списка каналов). */
-static int graph_top(const ScopeWindow *sw)
+/* Начало списка источников (под графиком фиксированной высоты). */
+static int sources_top(const ScopeWindow *sw)
 {
-    return TOOLBAR_H + 2 + sw->scope->channelCount * ROW_H + 4;
+    (void)sw;
+    return TOOLBAR_H + GRAPH_H + 4;
 }
 
 /* Создать/пересоздать дочерние элементы управления под текущее число
@@ -115,7 +127,6 @@ static void scope_sync_controls(ScopeWindow *sw)
     Scope *sc = sw->scope;
 
     if (sw->shownChannels != sc->channelCount) {
-        /* Строки каналов пересоздаём. */
         for (int i = 0; i < SCOPE_MAX_CHANNELS; i++) {
             if (sw->hChk[i]) { DestroyWindow(sw->hChk[i]); sw->hChk[i] = NULL; }
             if (sw->hDel[i]) { DestroyWindow(sw->hDel[i]); sw->hDel[i] = NULL; }
@@ -139,7 +150,6 @@ static void scope_sync_controls(ScopeWindow *sw)
         sw->shownChannels = sc->channelCount;
     }
 
-    /* Обновляем состояние checkbox'ов. */
     for (int i = 0; i < sc->channelCount; i++) {
         if (sw->hChk[i])
             SendMessageW(sw->hChk[i], BM_SETCHECK,
@@ -152,8 +162,8 @@ static void scope_layout(ScopeWindow *sw)
 {
     Scope *sc = sw->scope;
     int x = 6;
-    int y = 3;
-    int bh = TOOLBAR_H - 6;
+    int y = 4;
+    int bh = TOOLBAR_H - 8;
 
     MoveWindow(sw->hAddV, x, y, text_w(L"Добавить напряжение") + 16, bh, TRUE);
     x += text_w(L"Добавить напряжение") + 16 + 6;
@@ -164,12 +174,17 @@ static void scope_layout(ScopeWindow *sw)
     MoveWindow(sw->hRemove, x, y, text_w(L"Удалить каналы") + 16, bh, TRUE);
     x += text_w(L"Удалить каналы") + 16 + 12;
 
-    MoveWindow(sw->hUpDivLabel, x, y + 3, text_w(L"ед/дел:") + 4, bh, TRUE);
-    x += text_w(L"ед/дел:") + 8;
+    MoveWindow(sw->hRangeLabel, x, y + 4, text_w(L"Диапазон, с:") + 4, bh, TRUE);
+    x += text_w(L"Диапазон, с:") + 6;
+    MoveWindow(sw->hRange, x, y, 80, bh, TRUE);
+    x += 80 + 12;
+
+    MoveWindow(sw->hUpDivLabel, x, y + 4, text_w(L"ед/дел:") + 4, bh, TRUE);
+    x += text_w(L"ед/дел:") + 6;
     MoveWindow(sw->hUpDiv, x, y, 70, bh, TRUE);
 
-    /* Строки каналов. */
-    int ry = TOOLBAR_H + 2;
+    /* Строки источников — под графиком. */
+    int ry = sources_top(sw);
     for (int i = 0; i < sc->channelCount; i++) {
         int delw = text_w(L"Удалить") + 16;
         int chkw = sw->clientW - delw - 20;
@@ -195,6 +210,12 @@ static void scope_create_controls(ScopeWindow *sw)
     sw->hRemove = CreateWindowExW(0, L"BUTTON", L"Удалить каналы",
         WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 10, 10,
         sw->hWnd, (HMENU)(INT_PTR)IDC_SC_REMOVE, hInst, NULL);
+    sw->hRangeLabel = CreateWindowExW(0, L"STATIC", L"Диапазон, с:",
+        WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
+        sw->hWnd, NULL, hInst, NULL);
+    sw->hRange = CreateWindowExW(0, L"EDIT", L"",
+        WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+        0, 0, 10, 10, sw->hWnd, (HMENU)(INT_PTR)IDC_SC_RANGE, hInst, NULL);
     sw->hUpDivLabel = CreateWindowExW(0, L"STATIC", L"ед/дел:",
         WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 10, 10,
         sw->hWnd, NULL, hInst, NULL);
@@ -205,6 +226,8 @@ static void scope_create_controls(ScopeWindow *sw)
     wchar_t buf[64];
     swprintf(buf, 64, L"%.6g", scope_units_per_div(sw->scope));
     SetWindowTextW(sw->hUpDiv, buf);
+    swprintf(buf, 64, L"%.6g", scope_time_range(sw->scope));
+    SetWindowTextW(sw->hRange, buf);
 }
 
 static void scope_render(HDC hdc, ScopeWindow *sw)
@@ -220,11 +243,11 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
 
     Gfx *g = gfx_gdi_create(memDC);
 
-    /* Поле графика (ниже панели и списка каналов). */
+    /* График — фиксированной высоты, ниже панели. */
     int pad = 48;
-    int gx = pad, gy = graph_top(sw);
+    int gx = pad, gy = TOOLBAR_H;
     int gw = sw->clientW - pad - 10;
-    int gh = sw->clientH - gy - 24;
+    int gh = GRAPH_H - 8;
     if (gw < 20 || gh < 20) {
         gfx_gdi_destroy(g);
         SelectObject(memDC, oldBmp);
@@ -236,7 +259,10 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
     Scope *sc = sw->scope;
     int chans = sc->channelCount;
 
-    /* Сколько точек влезает по ширине (по одной на пиксель). */
+    /* Сообщаем модели ширину графика (число точек по горизонтали). */
+    scope_set_view_points(sc, gw);
+
+    /* Сколько точек влезает по ширине. */
     int n = gw;
     if (chans > 0 && n > sc->ch[0].count)
         n = sc->ch[0].count;
@@ -258,12 +284,9 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
     g->drawLine(g, gx, gy + gh / 2, gx + gw, gy + gh / 2);
 
     /* Вертикальные линии — по «круглым» шагам времени. */
-    double sampleDt = 0;
-    if (sc->sim && sc->sim->maxTimeStep > 0)
-        sampleDt = sc->sim->maxTimeStep * sc->plotSpeed;
-    double winTime = sampleDt * gw;            /* длительность окна, с */
+    double winTime = scope_time_range(sc);     /* диапазон захвата, с */
     double tDiv = nice_step(winTime / 10.0);
-    int nDivs = (int)(winTime / tDiv);
+    int nDivs = (tDiv > 0) ? (int)(winTime / tDiv) : 0;
     if (nDivs > 0 && nDivs < 200) {
         g->setColor(g, GFX_LIGHT_GRAY);
         for (int i = 1; i <= nDivs; i++) {
@@ -285,7 +308,7 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
         for (int k = 0; k < n; k++) {
             double t, lo, hi;
             scope_point(sc, c, k, &t, &lo, &hi);   /* k=0 — свежая */
-            int px = gx + gw - 1 - (int)((double)k * gw / (gw > 0 ? gw : 1));
+            int px = gx + gw - 1 - k;
             int yhi = gy + gh / 2 - (int)(hi / gridMax * (gh / 2));
             int ylo = gy + gh / 2 - (int)(lo / gridMax * (gh / 2));
             if (yhi < gy) yhi = gy;
@@ -323,15 +346,13 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
         }
     }
 
-    /* Подписи: цена деления и окно времени. */
+    /* Подписи: цена деления. */
     g->setFont(g, 11, 0);
     g->setColor(g, GFX_BLACK);
     {
         char buf[96];
         snprintf(buf, sizeof(buf), "%.4g ед/дел", vDiv);
         g->drawString(g, buf, 4, gy + 10);
-        snprintf(buf, sizeof(buf), "окно %.4g с", winTime);
-        g->drawString(g, buf, 4, gy + gh - 4);
     }
 
     gfx_gdi_destroy(g);
@@ -339,6 +360,15 @@ static void scope_render(HDC hdc, ScopeWindow *sw)
     SelectObject(memDC, oldBmp);
     DeleteObject(bmp);
     DeleteDC(memDC);
+}
+
+/* Текущая фиксированная ширина окна (с учётом рамки) для клиентской
+ * области SCOPE_CLIENT_W. */
+static int fixed_window_w(void)
+{
+    RECT r = { 0, 0, SCOPE_CLIENT_W, 300 };
+    AdjustWindowRectEx(&r, WS_OVERLAPPEDWINDOW, FALSE, WS_EX_TOOLWINDOW);
+    return r.right - r.left;
 }
 
 static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -351,8 +381,9 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
         sw = (ScopeWindow *)calloc(1, sizeof(ScopeWindow));
         sw->scope = (Scope *)cs->lpCreateParams;
         sw->hWnd = hWnd;
-        sw->clientW = 640;
-        sw->clientH = 300;
+        sw->hOwner = GetWindow(hWnd, GW_OWNER);   /* родитель через владельца */
+        sw->clientW = SCOPE_CLIENT_W;
+        sw->clientH = 400;
         sw->cursorX = -1;
         sw->shownChannels = -1;
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)sw);
@@ -360,6 +391,29 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
         scope_sync_controls(sw);
         scope_layout(sw);
         return 0;
+    }
+    case WM_GETMINMAXINFO: {
+        /* Фиксированная ширина окна (высота — свободная). */
+        MINMAXINFO *mmi = (MINMAXINFO *)lParam;
+        int w = fixed_window_w();
+        mmi->ptMinTrackSize.x = w;
+        mmi->ptMaxTrackSize.x = w;
+        return 0;
+    }
+    case WM_SIZING: {
+        /* Держим ширину постоянной при перетаскивании края. */
+        RECT *r = (RECT *)lParam;
+        int w = fixed_window_w();
+        int cx = (wParam == WMSZ_LEFT || wParam == WMSZ_TOPLEFT ||
+                  wParam == WMSZ_BOTTOMLEFT) ? r->right : r->left;
+        if (wParam == WMSZ_LEFT || wParam == WMSZ_TOPLEFT ||
+            wParam == WMSZ_BOTTOMLEFT) {
+            r->left = r->right - w;
+        } else {
+            r->right = r->left + w;
+        }
+        (void)cx;
+        return TRUE;
     }
     case WM_SIZE:
         if (sw) {
@@ -391,9 +445,13 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
     case WM_MOUSEWHEEL:
         if (sw && sw->scope) {
             int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            int sp = scope_plot_speed(sw->scope);
-            sp = (delta > 0) ? sp * 2 : sp / 2;
-            scope_set_plot_speed(sw->scope, sp);
+            double tr = scope_time_range(sw->scope);
+            tr = (delta > 0) ? tr / 2.0 : tr * 2.0;
+            if (tr < 1e-9) tr = 1e-9;
+            scope_set_time_range(sw->scope, tr);
+            wchar_t buf[64];
+            swprintf(buf, 64, L"%.6g", tr);
+            SetWindowTextW(sw->hRange, buf);
             InvalidateRect(hWnd, NULL, FALSE);
         }
         return 0;
@@ -403,11 +461,11 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
         if (!sw)
             break;
         if (id == IDC_SC_ADDV || id == IDC_SC_ADDI) {
-            /* Добавить каналы для выделенных в главном окне элементов:
-             * переадресуем команду родителю. */
-            SendMessageW(GetParent(hWnd), WM_COMMAND,
-                         (id == IDC_SC_ADDI) ? IDM_SCOPE_ADDI : IDM_SCOPE_ADDV,
-                         0);
+            /* Переадресуем владельцу: выделение хранится там. */
+            if (sw->hOwner)
+                SendMessageW(sw->hOwner, WM_COMMAND,
+                             (id == IDC_SC_ADDI) ? IDM_SCOPE_ADDI : IDM_SCOPE_ADDV,
+                             0);
             return 0;
         }
         if (id == IDC_SC_CLEAR) {
@@ -420,6 +478,16 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
                 scope_remove_channel(sw->scope, 0);
             scope_sync_controls(sw);
             scope_layout(sw);
+            InvalidateRect(hWnd, NULL, FALSE);
+            return 0;
+        }
+        if (id == IDC_SC_RANGE && code == EN_CHANGE) {
+            wchar_t buf[64];
+            GetWindowTextW(sw->hRange, buf, 64);
+            for (wchar_t *p = buf; *p; p++) if (*p == L',') *p = L'.';
+            double v = wcstod(buf, NULL);
+            if (v > 0)
+                scope_set_time_range(sw->scope, v);
             InvalidateRect(hWnd, NULL, FALSE);
             return 0;
         }
@@ -478,7 +546,8 @@ HWND scope_window_create(HINSTANCE hInstance, HWND hParent, Scope *scope)
     HWND hWnd = CreateWindowExW(
         WS_EX_TOOLWINDOW, SCOPE_WNDCLASS, L"Осциллограф",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 640, 340,
+        CW_USEDEFAULT, CW_USEDEFAULT,
+        fixed_window_w(), 460,
         hParent, NULL, hInstance, scope);
     return hWnd;
 }

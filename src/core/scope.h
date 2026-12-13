@@ -46,7 +46,8 @@ typedef struct Scope {
     ScopeChannel ch[SCOPE_MAX_CHANNELS];
     int          channelCount;
     int          cap;          /* размер буферов (степень двойки) */
-    int          plotSpeed;    /* шагов maxTimeStep на точку (длина окна) */
+    double       timeRange;    /* длительность окна времени, с (задаёт пользователь) */
+    int          viewPoints;   /* сколько точек по ширине графика (задаёт UI) */
     double       unitsPerDiv;  /* цена деления по вертикали (ручная) */
     double       lastSampleT;  /* время последней записанной точки */
     CircuitSim  *sim;          /* привязанный симулятор */
@@ -73,10 +74,14 @@ void   scope_detach_elm(Scope *s, CircuitElm *elm);
  * буфер происходит раз в интервал времени sampleDt). */
 void   scope_sample(Scope *s);
 
-/* Установить длину окна: plotSpeed — шагов maxTimeStep на точку.
- * 1..4096; больше — длиннее окно времени. */
-void   scope_set_plot_speed(Scope *s, int plotSpeed);
-int    scope_plot_speed(const Scope *s);
+/* Установить длительность окна времени (диапазон захвата), в секундах.
+ * 0 — не задано (используется значение по умолчанию). */
+void   scope_set_time_range(Scope *s, double seconds);
+double scope_time_range(const Scope *s);
+
+/* Сообщить осциллографу, сколько точек укладывается по ширине графика
+ * (влияет на шаг выборки и размер буфера). Вызывает UI. */
+void   scope_set_view_points(Scope *s, int points);
 
 /* Цена деления по вертикали (ручная). По умолчанию 5. */
 void   scope_set_units_per_div(Scope *s, double upDiv);

@@ -1204,14 +1204,14 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 InvalidateRect(st->hScope, NULL, FALSE);
             break;
         case IDM_SCOPE_WINLONG:
-            scope_set_plot_speed(st->scope,
-                                 scope_plot_speed(st->scope) * 2);
+            scope_set_time_range(st->scope,
+                                 scope_time_range(st->scope) * 2.0);
             if (st->hScope)
                 InvalidateRect(st->hScope, NULL, FALSE);
             break;
         case IDM_SCOPE_WINSHORT:
-            scope_set_plot_speed(st->scope,
-                                 scope_plot_speed(st->scope) / 2);
+            scope_set_time_range(st->scope,
+                                 scope_time_range(st->scope) / 2.0);
             if (st->hScope)
                 InvalidateRect(st->hScope, NULL, FALSE);
             break;

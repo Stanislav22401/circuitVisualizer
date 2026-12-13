@@ -62,7 +62,7 @@ int main(int argc, char **argv)
     scope_attach_sim(scope, sim);
     scope_add_channel(scope, r, SCOPE_VOLTAGE);
 
-    double dt = sim->maxTimeStep * scope_plot_speed(scope);
+    double dt = scope_time_range(scope) / scope->viewPoints;
     for (int i = 0; i < 600; i++) {
         sim->t = i * dt;
         r->volts[0] = 5.0 * sin(i * 0.15);

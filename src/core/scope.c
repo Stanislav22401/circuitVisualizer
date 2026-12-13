@@ -1,19 +1,32 @@
 /*
  * core/scope.c — реализация модели осциллографа.
  *
- * Точка пишется раз в интервал sampleDt = maxTimeStep * plotSpeed; внутри
+ * Точка пишется раз в интервал sampleDt = timeRange / viewPoints; внутри
  * интервала накапливаются min/max (как ScopePlot.timeStep в circuitjs1).
+ * timeRange (диапазон захвата, с) и viewPoints (число точек по ширине
+ * графика) задаёт UI; из них выводится шаг выборки.
  */
 #include <stdlib.h>
 #include <string.h>
 
 #include "scope.h"
 
-/* Верхняя граница шага времени, если симулятор ещё не задал maxTimeStep. */
+/* Шаг выборки: диапазон времени, делённый на число точек экрана. */
 static double scope_dt(const Scope *s)
 {
+    if (s->timeRange > 0 && s->viewPoints > 0)
+        return s->timeRange / s->viewPoints;
     double dt = (s->sim && s->sim->maxTimeStep > 0) ? s->sim->maxTimeStep : 5e-6;
-    return dt * (s->plotSpeed > 0 ? s->plotSpeed : 1);
+    return dt * 64.0;   /* запасной вариант, если диапазон не задан */
+}
+
+/* Ёмкость буфера: степень двойки, покрывающая viewPoints. */
+static int cap_for(int viewPoints)
+{
+    int cap = SCOPE_MIN_CAP;
+    while (cap < viewPoints && cap < SCOPE_MAX_CAP)
+        cap *= 2;
+    return cap;
 }
 
 static void ch_alloc(ScopeChannel *ch, int cap)
@@ -44,7 +57,8 @@ Scope *scope_create(void)
     if (!s)
         return NULL;
     s->cap = SCOPE_MIN_CAP;
-    s->plotSpeed = 64;
+    s->timeRange = 0.05;    /* 50 мс по умолчанию */
+    s->viewPoints = SCOPE_MIN_CAP;
     s->unitsPerDiv = 5.0;
     s->lastSampleT = -1.0;
     return s;
@@ -196,19 +210,30 @@ void scope_sample(Scope *s)
     }
 }
 
-void scope_set_plot_speed(Scope *s, int plotSpeed)
+void scope_set_time_range(Scope *s, double seconds)
 {
-    if (plotSpeed < 1) plotSpeed = 1;
-    if (plotSpeed > 4096) plotSpeed = 4096;
-    if (plotSpeed == s->plotSpeed)
+    if (seconds <= 0)
         return;
-    s->plotSpeed = plotSpeed;
+    s->timeRange = seconds;
     scope_clear(s);
 }
 
-int scope_plot_speed(const Scope *s)
+double scope_time_range(const Scope *s)
 {
-    return s->plotSpeed;
+    return s->timeRange;
+}
+
+void scope_set_view_points(Scope *s, int points)
+{
+    if (points < 1)
+        return;
+    int newcap = cap_for(points);
+    s->viewPoints = points;
+    /* Если точек стало больше, чем ёмкость — расширяем буферы. */
+    if (newcap > s->cap) {
+        while (s->cap < newcap && s->cap < SCOPE_MAX_CAP)
+            scope_grow(s);
+    }
 }
 
 void scope_set_units_per_div(Scope *s, double upDiv)

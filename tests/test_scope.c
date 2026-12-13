@@ -2,7 +2,7 @@
  * tests/test_scope.c — тесты модели осциллографа.
  *
  * Проверяет каналы, запись точек «по времени» с min/max, диапазон,
- * длину окна (plotSpeed) и отсоединение элементов.
+ * диапазон времени (timeRange) и отсоединение элементов.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +77,7 @@ static void test_sampling(void)
     check_true("одна точка записана", scope_point_count(s, 0) == 1);
 
     /* Шаг меньше интервала — новая точка не создаётся, но min/max копятся. */
-    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    double dt = scope_time_range(s) / s->viewPoints;
     e->volts[0] = 8.0;
     sim->t = dt * 0.5;
     scope_sample(s);
@@ -112,7 +112,7 @@ static void test_grow(void)
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
     int cap0 = s->cap;
-    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    double dt = scope_time_range(s) / s->viewPoints;
     for (int i = 0; i < cap0 + 50; i++) {
         sim->t = i * dt;
         e->volts[0] = (double)i;
@@ -142,7 +142,7 @@ static void test_range(void)
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
     double vals[] = { 1.0, -3.0, 7.0, 2.0 };
-    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    double dt = scope_time_range(s) / s->viewPoints;
     for (int i = 0; i < 4; i++) {
         sim->t = i * dt;
         e->volts[0] = vals[i];
@@ -157,10 +157,10 @@ static void test_range(void)
     sim_destroy(sim);
 }
 
-/* Длина окна (plotSpeed) очищает данные. */
-static void test_plot_speed(void)
+/* Диапазон времени (timeRange) очищает данные. */
+static void test_time_range(void)
 {
-    printf("Осциллограф: длина окна\n");
+    printf("Осциллограф: диапазон времени\n");
     CircuitSim *sim = sim_create();
     Scope *s = scope_create();
     scope_attach_sim(s, sim);
@@ -168,16 +168,17 @@ static void test_plot_speed(void)
     sim_add_elm(sim, e);
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
-    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    double dt = scope_time_range(s) / s->viewPoints;
     for (int i = 0; i < 5; i++) { sim->t = i * dt; scope_sample(s); }
     check_true("есть точки", scope_point_count(s, 0) > 0);
 
-    scope_set_plot_speed(s, 128);
-    check_true("plotSpeed изменён", scope_plot_speed(s) == 128);
+    scope_set_time_range(s, 0.1);
+    check_near("диапазон изменён", scope_time_range(s), 0.1, 1e-12);
     check_true("данные очищены", scope_point_count(s, 0) == 0);
 
-    scope_set_plot_speed(s, 0);   /* клампится к 1 */
-    check_true("plotSpeed >= 1", scope_plot_speed(s) == 1);
+    scope_set_time_range(s, -1);   /* игнорируется */
+    check_near("отрицательный диапазон отклонён",
+               scope_time_range(s), 0.1, 1e-12);
 
     scope_destroy(s);
     sim_destroy(sim);
@@ -237,7 +238,7 @@ int main(void)
     printf("\n");
     test_range();
     printf("\n");
-    test_plot_speed();
+    test_time_range();
     printf("\n");
     test_visible_and_scale();
     printf("\n");
