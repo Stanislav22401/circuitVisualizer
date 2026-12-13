@@ -45,7 +45,8 @@ static const GfxColor CH_COLORS[SCOPE_MAX_CHANNELS] = {
 #define IDC_SC_CHK(i) (100 + (i))   /* checkbox канала i */
 #define IDC_SC_DEL(i) (200 + (i))   /* кнопка «Удалить» канала i */
 
-#define TOOLBAR_H  30
+#define TOOLBAR_ROW_H 28          /* высота одной строки панели */
+#define TOOLBAR_H     (2 * TOOLBAR_ROW_H)  /* панель — две строки */
 #define GRAPH_H    220   /* фиксированная высота графика */
 #define ROW_H      22
 #define BUTTON_PAD 30    /* горизонтальные поля в кнопках, чтобы текст не обрезался */
@@ -181,45 +182,58 @@ static void scope_sync_controls(ScopeWindow *sw)
     }
 }
 
-/* Ширина панели управления (сумма кнопок и полей с отступами). */
-static int toolbar_width(void)
+/* Ширина строки панели: кнопка1 + кнопка2 + подпись + поле. */
+static int toolbar_row_width(const wchar_t *b1, const wchar_t *b2,
+                             const wchar_t *lbl)
 {
     int w = MARGIN;
-    w += text_w(L"Добавить напряжение") + BUTTON_PAD + MARGIN;
-    w += text_w(L"Добавить ток") + BUTTON_PAD + MARGIN;
-    w += text_w(L"Очистить данные") + BUTTON_PAD + MARGIN;
-    w += text_w(L"Удалить каналы") + BUTTON_PAD + MARGIN;
-    w += MARGIN;
-    w += text_w(L"Диапазон, с:") + 4 + 6 + 90 + MARGIN;
-    w += text_w(L"ед/дел:") + 4 + 6 + 80 + MARGIN;
+    w += text_w(b1) + BUTTON_PAD + MARGIN;
+    w += text_w(b2) + BUTTON_PAD + MARGIN + 6;
+    w += text_w(lbl) + 4 + 6 + 90 + MARGIN;
     return w;
+}
+
+/* Ширина панели управления = максимум из двух строк. */
+static int toolbar_width(void)
+{
+    int w1 = toolbar_row_width(L"Добавить напряжение", L"Очистить данные",
+                               L"Диапазон, с:");
+    int w2 = toolbar_row_width(L"Добавить ток", L"Удалить каналы",
+                               L"ед/дел:");
+    return w1 > w2 ? w1 : w2;
+}
+
+/* Разложить одну строку панели: кнопка1 | кнопка2 | подпись+поле. */
+static void layout_toolbar_row(HWND hB1, HWND hB2, HWND hLbl, HWND hEdit,
+                               const wchar_t *b1, const wchar_t *b2,
+                               const wchar_t *lbl, int y, int bh)
+{
+    int x = MARGIN;
+    MoveWindow(hB1, x, y, text_w(b1) + BUTTON_PAD, bh, TRUE);
+    x += text_w(b1) + BUTTON_PAD + MARGIN;
+    MoveWindow(hB2, x, y, text_w(b2) + BUTTON_PAD, bh, TRUE);
+    x += text_w(b2) + BUTTON_PAD + MARGIN + 6;
+    MoveWindow(hLbl, x, y + 4, text_w(lbl) + 4, bh, TRUE);
+    x += text_w(lbl) + 6;
+    MoveWindow(hEdit, x, y, 90, bh, TRUE);
 }
 
 /* Разложить элементы управления по текущему размеру окна. */
 static void scope_layout(ScopeWindow *sw)
 {
     Scope *sc = sw->scope;
-    int x = MARGIN;
-    int y = 4;
-    int bh = TOOLBAR_H - 8;
+    int bh = TOOLBAR_ROW_H - 8;
+    int y1 = 4;
+    int y2 = 4 + TOOLBAR_ROW_H;
 
-    MoveWindow(sw->hAddV, x, y, text_w(L"Добавить напряжение") + BUTTON_PAD, bh, TRUE);
-    x += text_w(L"Добавить напряжение") + BUTTON_PAD + MARGIN;
-    MoveWindow(sw->hAddI, x, y, text_w(L"Добавить ток") + BUTTON_PAD, bh, TRUE);
-    x += text_w(L"Добавить ток") + BUTTON_PAD + MARGIN;
-    MoveWindow(sw->hClear, x, y, text_w(L"Очистить данные") + BUTTON_PAD, bh, TRUE);
-    x += text_w(L"Очистить данные") + BUTTON_PAD + MARGIN;
-    MoveWindow(sw->hRemove, x, y, text_w(L"Удалить каналы") + BUTTON_PAD, bh, TRUE);
-    x += text_w(L"Удалить каналы") + BUTTON_PAD + MARGIN + 6;
-
-    MoveWindow(sw->hRangeLabel, x, y + 4, text_w(L"Диапазон, с:") + 4, bh, TRUE);
-    x += text_w(L"Диапазон, с:") + 6;
-    MoveWindow(sw->hRange, x, y, 90, bh, TRUE);
-    x += 90 + MARGIN + 6;
-
-    MoveWindow(sw->hUpDivLabel, x, y + 4, text_w(L"ед/дел:") + 4, bh, TRUE);
-    x += text_w(L"ед/дел:") + 6;
-    MoveWindow(sw->hUpDiv, x, y, 80, bh, TRUE);
+    /* Ряд 1: Добавить напряжение | Очистить данные | Диапазон, с: */
+    layout_toolbar_row(sw->hAddV, sw->hClear, sw->hRangeLabel, sw->hRange,
+                       L"Добавить напряжение", L"Очистить данные",
+                       L"Диапазон, с:", y1, bh);
+    /* Ряд 2: Добавить ток | Удалить каналы | ед/дел: */
+    layout_toolbar_row(sw->hAddI, sw->hRemove, sw->hUpDivLabel, sw->hUpDiv,
+                       L"Добавить ток", L"Удалить каналы",
+                       L"ед/дел:", y2, bh);
 
     /* Строки источников — под графиком. */
     int ry = sources_top(sw);
