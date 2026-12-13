@@ -182,39 +182,48 @@ static void scope_sync_controls(ScopeWindow *sw)
     }
 }
 
-/* Ширина строки панели: кнопка1 + кнопка2 + подпись + поле. */
-static int toolbar_row_width(const wchar_t *b1, const wchar_t *b2,
-                             const wchar_t *lbl)
+/* Ширины колонок панели (одинаковые для обеих строк): кнопка1, кнопка2,
+ * ширина подписи. Считаются как максимум по двум строкам, чтобы элементы
+ * находились ровно друг под другом. */
+static void toolbar_columns(int *c1, int *c2, int *lblw)
 {
-    int w = MARGIN;
-    w += text_w(b1) + BUTTON_PAD + MARGIN;
-    w += text_w(b2) + BUTTON_PAD + MARGIN + 6;
-    w += text_w(lbl) + 4 + 6 + 90 + MARGIN;
-    return w;
+    int b1 = text_w(L"Добавить напряжение");
+    int t = text_w(L"Добавить ток");
+    if (t > b1) b1 = t;
+    *c1 = b1 + BUTTON_PAD;
+
+    int b2 = text_w(L"Очистить данные");
+    t = text_w(L"Удалить каналы");
+    if (t > b2) b2 = t;
+    *c2 = b2 + BUTTON_PAD;
+
+    int lw = text_w(L"Диапазон, с:");
+    t = text_w(L"ед/дел:");
+    if (t > lw) lw = t;
+    *lblw = lw + 6;
 }
 
-/* Ширина панели управления = максимум из двух строк. */
+/* Ширина панели управления: отступ + три колонки + отступы. */
 static int toolbar_width(void)
 {
-    int w1 = toolbar_row_width(L"Добавить напряжение", L"Очистить данные",
-                               L"Диапазон, с:");
-    int w2 = toolbar_row_width(L"Добавить ток", L"Удалить каналы",
-                               L"ед/дел:");
-    return w1 > w2 ? w1 : w2;
+    int c1, c2, lblw;
+    toolbar_columns(&c1, &c2, &lblw);
+    return MARGIN + c1 + MARGIN + c2 + MARGIN + 6 + lblw + 90 + MARGIN;
 }
 
-/* Разложить одну строку панели: кнопка1 | кнопка2 | подпись+поле. */
+/* Разложить одну строку панели: кнопка1 | кнопка2 | подпись+поле.
+ * Ширины колонок задаются снаружи — одинаковы для обеих строк. */
 static void layout_toolbar_row(HWND hB1, HWND hB2, HWND hLbl, HWND hEdit,
-                               const wchar_t *b1, const wchar_t *b2,
-                               const wchar_t *lbl, int y, int bh)
+                               int c1, int c2, int lblw, const wchar_t *lbl,
+                               int y, int bh)
 {
     int x = MARGIN;
-    MoveWindow(hB1, x, y, text_w(b1) + BUTTON_PAD, bh, TRUE);
-    x += text_w(b1) + BUTTON_PAD + MARGIN;
-    MoveWindow(hB2, x, y, text_w(b2) + BUTTON_PAD, bh, TRUE);
-    x += text_w(b2) + BUTTON_PAD + MARGIN + 6;
+    MoveWindow(hB1, x, y, c1, bh, TRUE);
+    x += c1 + MARGIN;
+    MoveWindow(hB2, x, y, c2, bh, TRUE);
+    x += c2 + MARGIN + 6;
     MoveWindow(hLbl, x, y + 4, text_w(lbl) + 4, bh, TRUE);
-    x += text_w(lbl) + 6;
+    x += lblw;
     MoveWindow(hEdit, x, y, 90, bh, TRUE);
 }
 
@@ -226,14 +235,15 @@ static void scope_layout(ScopeWindow *sw)
     int y1 = 4;
     int y2 = 4 + TOOLBAR_ROW_H;
 
+    int c1, c2, lblw;
+    toolbar_columns(&c1, &c2, &lblw);
+
     /* Ряд 1: Добавить напряжение | Очистить данные | Диапазон, с: */
     layout_toolbar_row(sw->hAddV, sw->hClear, sw->hRangeLabel, sw->hRange,
-                       L"Добавить напряжение", L"Очистить данные",
-                       L"Диапазон, с:", y1, bh);
+                       c1, c2, lblw, L"Диапазон, с:", y1, bh);
     /* Ряд 2: Добавить ток | Удалить каналы | ед/дел: */
     layout_toolbar_row(sw->hAddI, sw->hRemove, sw->hUpDivLabel, sw->hUpDiv,
-                       L"Добавить ток", L"Удалить каналы",
-                       L"ед/дел:", y2, bh);
+                       c1, c2, lblw, L"ед/дел:", y2, bh);
 
     /* Строки источников — под графиком. */
     int ry = sources_top(sw);
