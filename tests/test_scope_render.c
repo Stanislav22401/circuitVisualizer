@@ -59,11 +59,13 @@ int main(int argc, char **argv)
     sim_add_elm(sim, r);
 
     Scope *scope = scope_create();
+    scope_attach_sim(scope, sim);
     scope_add_channel(scope, r, SCOPE_VOLTAGE);
 
+    double dt = sim->maxTimeStep * scope_plot_speed(scope);
     for (int i = 0; i < 600; i++) {
-        double t = i * 0.01;
-        r->volts[0] = 5.0 * sin(t * 6.0);
+        sim->t = i * dt;
+        r->volts[0] = 5.0 * sin(i * 0.15);
         r->volts[1] = 0.0;
         scope_sample(scope);
     }
@@ -107,7 +109,7 @@ static void render_scope(HDC hdc, Scope *scope, int w, int h, const char *path)
     for (int i = 1; i < 10; i++)
         g->drawLine(g, gx + gw * i / 10, gy, gx + gw * i / 10, gy + gh);
 
-    int n = gw; if (n > SCOPE_BUF_SIZE) n = SCOPE_BUF_SIZE;
+    int n = gw; if (n > scope_point_count(scope, 0)) n = scope_point_count(scope, 0);
     for (int c = 0; c < scope->channelCount; c++) {
         double mn, mx;
         scope_range(scope, c, n, &mn, &mx);
@@ -118,7 +120,9 @@ static void render_scope(HDC hdc, Scope *scope, int w, int h, const char *path)
         g->setLineWidth(g, 1.5);
         int havePrev = 0, px = 0, py = 0;
         for (int k = 0; k < n; k++) {
-            double v = scope_get(scope, c, n - 1 - k);
+            double t, lo, hi;
+            scope_point(scope, c, n - 1 - k, &t, &lo, &hi);
+            double v = (lo + hi) * 0.5;
             int cx = gx + k * gw / n;
             int cy = gy + gh - (int)((v - mn) / span * gh);
             if (cy < gy) cy = gy;

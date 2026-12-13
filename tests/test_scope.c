@@ -1,8 +1,8 @@
 /*
  * tests/test_scope.c — тесты модели осциллографа.
  *
- * Проверяет кольцевой буфер, добавление/удаление каналов, отсоединение
- * элементов, диапазон и автомасштаб.
+ * Проверяет каналы, запись точек «по времени» с min/max, диапазон,
+ * длину окна (plotSpeed) и отсоединение элементов.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +50,7 @@ static void test_channels(void)
 
     scope_remove_channel(s, 0);
     check_true("после удаления 1 канал", s->channelCount == 1);
-    check_true("остался каналы тока", s->ch[0].signal == SCOPE_CURRENT);
+    check_true("остался канал тока", s->ch[0].signal == SCOPE_CURRENT);
 
     scope_remove_channel(s, 5);   /* неверный индекс — без изменений */
     check_true("неверный индекс игнорируется", s->channelCount == 1);
@@ -59,66 +59,92 @@ static void test_channels(void)
     elm_destroy(e);
 }
 
-/* Выборки записываются в буфер. */
+/* Запись точек «по времени»: одна точка на интервал maxTimeStep*speed. */
 static void test_sampling(void)
 {
-    printf("Осциллограф: выборки\n");
+    printf("Осциллограф: выборки по времени\n");
+    CircuitSim *sim = sim_create();
     Scope *s = scope_create();
+    scope_attach_sim(s, sim);
+
     CircuitElm *e = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
-    e->volts[0] = 5.0;
-    e->volts[1] = 1.0;
+    sim_add_elm(sim, e);
+    e->volts[0] = 4.0; e->volts[1] = 0.0;
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
+    /* Нулевое время: первая точка. */
     scope_sample(s);
-    check_near("напряжение = 4В", scope_get(s, 0, 0), 4.0, 1e-9);
+    check_true("одна точка записана", scope_point_count(s, 0) == 1);
 
+    /* Шаг меньше интервала — новая точка не создаётся, но min/max копятся. */
+    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    e->volts[0] = 8.0;
+    sim->t = dt * 0.5;
+    scope_sample(s);
+    check_true("промежуточный шаг не создаёт точку",
+               scope_point_count(s, 0) == 1);
+    {
+        double t, lo, hi;
+        scope_point(s, 0, 0, &t, &lo, &hi);
+        check_near("max накоплен", hi, 8.0, 1e-9);
+    }
+
+    /* Прошёл полный интервал — новая точка. */
+    sim->t = dt * 1.0;
     e->volts[0] = 2.0;
     scope_sample(s);
-    check_near("свежее значение", scope_get(s, 0, 0), 1.0, 1e-9);
-    check_near("предыдущее значение", scope_get(s, 0, 1), 4.0, 1e-9);
-
-    check_true("счётчик выборок", s->sampleCount == 2);
-
-    scope_clear(s);
-    check_true("после очистки буфер пуст", s->ch[0].count == 0);
+    check_true("следующий интервал создаёт точку",
+               scope_point_count(s, 0) == 2);
 
     scope_destroy(s);
-    elm_destroy(e);
+    sim_destroy(sim);
 }
 
-/* Кольцевой буфер перезаписывается. */
-static void test_ring(void)
+/* Буфер расширяется при переполнении и не теряет свежую точку. */
+static void test_grow(void)
 {
-    printf("Осциллограф: кольцевой буфер\n");
+    printf("Осциллограф: рост буфера\n");
+    CircuitSim *sim = sim_create();
     Scope *s = scope_create();
+    scope_attach_sim(s, sim);
     CircuitElm *e = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    sim_add_elm(sim, e);
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
-    /* Записываем больше, чем вмещает буфер. */
-    for (int i = 0; i < SCOPE_BUF_SIZE + 10; i++) {
+    int cap0 = s->cap;
+    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    for (int i = 0; i < cap0 + 50; i++) {
+        sim->t = i * dt;
         e->volts[0] = (double)i;
         scope_sample(s);
     }
-    check_true("буфер не превышает размер",
-               s->ch[0].count == SCOPE_BUF_SIZE);
-    /* Свежее значение — последнее записанное. */
-    check_near("свежее значение", scope_get(s, 0, 0),
-               (double)(SCOPE_BUF_SIZE + 9), 1e-9);
+    check_true("буфер вырос", s->cap > cap0);
+    check_true("точек не больше ёмкости", scope_point_count(s, 0) <= s->cap);
+    {
+        double t, lo, hi;
+        scope_point(s, 0, 0, &t, &lo, &hi);
+        check_near("свежая точка — последняя", hi, (double)(cap0 + 49), 1e-9);
+    }
 
     scope_destroy(s);
-    elm_destroy(e);
+    sim_destroy(sim);
 }
 
-/* Диапазон по последним выборкам. */
+/* Диапазон по последним точкам. */
 static void test_range(void)
 {
     printf("Осциллограф: диапазон\n");
+    CircuitSim *sim = sim_create();
     Scope *s = scope_create();
+    scope_attach_sim(s, sim);
     CircuitElm *e = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    sim_add_elm(sim, e);
     scope_add_channel(s, e, SCOPE_VOLTAGE);
 
     double vals[] = { 1.0, -3.0, 7.0, 2.0 };
+    double dt = sim->maxTimeStep * scope_plot_speed(s);
     for (int i = 0; i < 4; i++) {
+        sim->t = i * dt;
         e->volts[0] = vals[i];
         scope_sample(s);
     }
@@ -128,7 +154,33 @@ static void test_range(void)
     check_near("максимум", mx, 7.0, 1e-9);
 
     scope_destroy(s);
-    elm_destroy(e);
+    sim_destroy(sim);
+}
+
+/* Длина окна (plotSpeed) очищает данные. */
+static void test_plot_speed(void)
+{
+    printf("Осциллограф: длина окна\n");
+    CircuitSim *sim = sim_create();
+    Scope *s = scope_create();
+    scope_attach_sim(s, sim);
+    CircuitElm *e = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    sim_add_elm(sim, e);
+    scope_add_channel(s, e, SCOPE_VOLTAGE);
+
+    double dt = sim->maxTimeStep * scope_plot_speed(s);
+    for (int i = 0; i < 5; i++) { sim->t = i * dt; scope_sample(s); }
+    check_true("есть точки", scope_point_count(s, 0) > 0);
+
+    scope_set_plot_speed(s, 128);
+    check_true("plotSpeed изменён", scope_plot_speed(s) == 128);
+    check_true("данные очищены", scope_point_count(s, 0) == 0);
+
+    scope_set_plot_speed(s, 0);   /* клампится к 1 */
+    check_true("plotSpeed >= 1", scope_plot_speed(s) == 1);
+
+    scope_destroy(s);
+    sim_destroy(sim);
 }
 
 /* Отсоединение удалённого элемента. */
@@ -159,9 +211,11 @@ int main(void)
     printf("\n");
     test_sampling();
     printf("\n");
-    test_ring();
+    test_grow();
     printf("\n");
     test_range();
+    printf("\n");
+    test_plot_speed();
     printf("\n");
     test_detach();
     printf("\n");

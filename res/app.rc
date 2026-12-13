@@ -109,6 +109,9 @@ BEGIN
             MENUITEM SEPARATOR
             MENUITEM "Очистить данные",        IDM_SCOPE_CLEAR
             MENUITEM "Удалить каналы",         IDM_SCOPE_REMOVE
+            MENUITEM SEPARATOR
+            MENUITEM "Окно длиннее",           IDM_SCOPE_WINLONG
+            MENUITEM "Окно короче",            IDM_SCOPE_WINSHORT
         END
     END
     POPUP "Справка"

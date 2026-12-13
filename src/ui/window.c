@@ -1203,6 +1203,18 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             if (st->hScope)
                 InvalidateRect(st->hScope, NULL, FALSE);
             break;
+        case IDM_SCOPE_WINLONG:
+            scope_set_plot_speed(st->scope,
+                                 scope_plot_speed(st->scope) * 2);
+            if (st->hScope)
+                InvalidateRect(st->hScope, NULL, FALSE);
+            break;
+        case IDM_SCOPE_WINSHORT:
+            scope_set_plot_speed(st->scope,
+                                 scope_plot_speed(st->scope) / 2);
+            if (st->hScope)
+                InvalidateRect(st->hScope, NULL, FALSE);
+            break;
 
         /* Меню «Файл». */
         case IDM_FILE_NEW:

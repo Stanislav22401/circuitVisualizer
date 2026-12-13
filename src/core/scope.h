@@ -1,9 +1,17 @@
 /*
  * core/scope.h — модель осциллографа (независимо от UI).
  *
- * Кольцевой буфер значений на канал. Каждый канал привязан к элементу
- * схемы и типу сигнала (напряжение или ток). Модуль не зависит от Win32
- * и может тестироваться автономно; UI (ui/scope.c) только рисует данные.
+ * Как и в circuitjs1 (Scope.java / ScopePlot), точка пишется в буфер не
+ * каждый шаг симуляции, а раз в интервал модельного времени
+ * sampleDt = maxTimeStep * plotSpeed. Поэтому горизонтальная ось — это
+ * время, а картинка не зависит от скорости расчёта (iterPerFrame) и от
+ * адаптивного изменения шага.
+ *
+ * Для каждой точки хранятся min и max значения за интервал: быстрые
+ * сигналы рисуются вертикальной полосой, а не зигзагом (антиалиасинг).
+ *
+ * Модуль не зависит от Win32 и тестируется автономно; UI (ui/scope.c)
+ * только читает данные и рисует.
  */
 #ifndef CV_SCOPE_H
 #define CV_SCOPE_H
@@ -11,7 +19,8 @@
 #include "sim.h"
 
 #define SCOPE_MAX_CHANNELS 4
-#define SCOPE_BUF_SIZE     1024   /* степень двойки — удобно для кольца */
+#define SCOPE_MIN_CAP      256    /* начальный размер буфера (степень двойки) */
+#define SCOPE_MAX_CAP      16384  /* предельный размер буфера */
 
 /* Тип сигнала канала. */
 typedef enum ScopeSignal {
@@ -19,23 +28,26 @@ typedef enum ScopeSignal {
     SCOPE_CURRENT = 1
 } ScopeSignal;
 
-/* Один канал. */
+/* Один канал. Кольцевые буферы min/max/времени на точку. */
 typedef struct ScopeChannel {
     int          used;         /* канал активен */
     CircuitElm  *elm;          /* источник сигнала */
     int          signal;       /* SCOPE_VOLTAGE / SCOPE_CURRENT */
-    double       buf[SCOPE_BUF_SIZE];  /* кольцевой буфер значений */
+    double      *minVal;       /* min за интервал точки */
+    double      *maxVal;       /* max за интервал точки */
+    double      *tval;         /* модельное время точки, с */
     int          head;         /* индекс следующей записи */
-    int          count;        /* сколько записей сделано */
-    double       min, max;     /* диапазон для автомасштаба */
+    int          count;        /* сколько точек записано */
 } ScopeChannel;
 
 /* Осциллограф. */
 typedef struct Scope {
     ScopeChannel ch[SCOPE_MAX_CHANNELS];
     int          channelCount;
-    int          sampleCount;  /* всего сделано выборок */
-    CircuitSim  *sim;          /* привязанный симулятор (для уведомлений) */
+    int          cap;          /* размер буферов (степень двойки) */
+    int          plotSpeed;    /* шагов maxTimeStep на точку (длина окна) */
+    double       lastSampleT;  /* время последней записанной точки */
+    CircuitSim  *sim;          /* привязанный симулятор */
 } Scope;
 
 /* Жизненный цикл. */
@@ -55,16 +67,26 @@ void   scope_remove_channel(Scope *s, int index);
 /* Убрать каналы, ссылающиеся на удалённый элемент (или на все, если elm==NULL). */
 void   scope_detach_elm(Scope *s, CircuitElm *elm);
 
-/* Сделать одну выборку по всем каналам (вызывается на каждом шаге). */
+/* Сделать выборку по всем каналам (вызывается на каждом шаге; запись в
+ * буфер происходит раз в интервал времени sampleDt). */
 void   scope_sample(Scope *s);
 
-/* Текущее значение канала. */
+/* Установить длину окна: plotSpeed — шагов maxTimeStep на точку.
+ * 1..4096; больше — длиннее окно времени. */
+void   scope_set_plot_speed(Scope *s, int plotSpeed);
+int    scope_plot_speed(const Scope *s);
+
+/* Текущее значение канала (свежая точка). */
 double scope_channel_value(const ScopeChannel *ch);
 
-/* Получить значение канала idx в точке (0 — самая свежая). */
-double scope_get(const Scope *s, int idx, int back);
+/* Число точек канала, доступных для отображения. */
+int    scope_point_count(const Scope *s, int idx);
 
-/* Диапазон значений канала по последним n выборкам. */
+/* Параметры точки back (0 — самая свежая): время и min/max значения. */
+void   scope_point(const Scope *s, int idx, int back,
+                   double *t, double *min, double *max);
+
+/* Диапазон значений канала по последним n точкам. */
 void   scope_range(const Scope *s, int idx, int n, double *min, double *max);
 
 /* Очистить все данные. */
