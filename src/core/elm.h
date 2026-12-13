@@ -228,9 +228,11 @@ int elm_param_count(CircuitElm *e);
 
 /* Название параметра i (напр. "Сопротивление"). */
 const char *elm_param_name(CircuitElm *e, int i);
-
 /* Единица измерения параметра i (напр. "Ом"). */
 const char *elm_param_unit(CircuitElm *e, int i);
+
+/* Краткое название типа элемента (напр. "Резистор"). */
+const char *elm_type_name(int type);
 
 /* Текущее значение параметра i. */
 double elm_param_get(CircuitElm *e, int i);

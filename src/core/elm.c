@@ -495,6 +495,23 @@ const char *elm_param_unit(CircuitElm *e, int i)
     }
 }
 
+const char *elm_type_name(int type)
+{
+    switch (type) {
+    case ELM_RESISTOR:     return "Резистор";
+    case ELM_WIRE:         return "Провод";
+    case ELM_GROUND:       return "Земля";
+    case ELM_VOLTAGE_DC:   return "Источник DC";
+    case ELM_VOLTAGE_SINE: return "Источник синуса";
+    case ELM_CAPACITOR:    return "Конденсатор";
+    case ELM_INDUCTOR:     return "Катушка";
+    case ELM_SWITCH:       return "Выключатель";
+    case ELM_DIODE:        return "Диод";
+    case ELM_TRANSISTOR:   return "Транзистор";
+    default:               return "Элемент";
+    }
+}
+
 double elm_param_get(CircuitElm *e, int i)
 {
     switch (e->type) {

@@ -183,6 +183,28 @@ static void test_plot_speed(void)
     sim_destroy(sim);
 }
 
+/* Видимость канала и цена деления (ручные настройки). */
+static void test_visible_and_scale(void)
+{
+    printf("Осциллограф: видимость и ед/дел\n");
+    Scope *s = scope_create();
+    CircuitElm *e = elm_create(ELM_RESISTOR, 0, 0, 32, 0);
+    int c = scope_add_channel(s, e, SCOPE_VOLTAGE);
+    check_true("канал видим по умолчанию", scope_channel_visible(s, c) == 1);
+    scope_set_channel_visible(s, c, 0);
+    check_true("канал скрыт", scope_channel_visible(s, c) == 0);
+
+    check_near("ед/дел по умолчанию = 5", scope_units_per_div(s), 5.0, 1e-12);
+    scope_set_units_per_div(s, 2.5);
+    check_near("ед/дел изменён", scope_units_per_div(s), 2.5, 1e-12);
+    scope_set_units_per_div(s, -1);   /* игнорируется */
+    check_near("отрицательное ед/дел отклонено",
+               scope_units_per_div(s), 2.5, 1e-12);
+
+    scope_destroy(s);
+    elm_destroy(e);
+}
+
 /* Отсоединение удалённого элемента. */
 static void test_detach(void)
 {
@@ -216,6 +238,8 @@ int main(void)
     test_range();
     printf("\n");
     test_plot_speed();
+    printf("\n");
+    test_visible_and_scale();
     printf("\n");
     test_detach();
     printf("\n");

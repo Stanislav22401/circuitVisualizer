@@ -45,6 +45,7 @@ Scope *scope_create(void)
         return NULL;
     s->cap = SCOPE_MIN_CAP;
     s->plotSpeed = 64;
+    s->unitsPerDiv = 5.0;
     s->lastSampleT = -1.0;
     return s;
 }
@@ -122,6 +123,7 @@ int scope_add_channel(Scope *s, CircuitElm *elm, int signal)
     ScopeChannel *ch = &s->ch[idx];
     memset(ch, 0, sizeof(*ch));
     ch->used = 1;
+    ch->visible = 1;
     ch->elm = elm;
     ch->signal = signal;
     ch_alloc(ch, s->cap);
@@ -207,6 +209,32 @@ void scope_set_plot_speed(Scope *s, int plotSpeed)
 int scope_plot_speed(const Scope *s)
 {
     return s->plotSpeed;
+}
+
+void scope_set_units_per_div(Scope *s, double upDiv)
+{
+    if (upDiv <= 0)
+        return;
+    s->unitsPerDiv = upDiv;
+}
+
+double scope_units_per_div(const Scope *s)
+{
+    return s->unitsPerDiv;
+}
+
+void scope_set_channel_visible(Scope *s, int idx, int visible)
+{
+    if (idx < 0 || idx >= s->channelCount)
+        return;
+    s->ch[idx].visible = visible ? 1 : 0;
+}
+
+int scope_channel_visible(const Scope *s, int idx)
+{
+    if (idx < 0 || idx >= s->channelCount)
+        return 0;
+    return s->ch[idx].visible;
 }
 
 int scope_point_count(const Scope *s, int idx)

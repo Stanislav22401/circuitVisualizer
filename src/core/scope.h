@@ -31,6 +31,7 @@ typedef enum ScopeSignal {
 /* Один канал. Кольцевые буферы min/max/времени на точку. */
 typedef struct ScopeChannel {
     int          used;         /* канал активен */
+    int          visible;      /* отображать сигнал (checkbox) */
     CircuitElm  *elm;          /* источник сигнала */
     int          signal;       /* SCOPE_VOLTAGE / SCOPE_CURRENT */
     double      *minVal;       /* min за интервал точки */
@@ -46,6 +47,7 @@ typedef struct Scope {
     int          channelCount;
     int          cap;          /* размер буферов (степень двойки) */
     int          plotSpeed;    /* шагов maxTimeStep на точку (длина окна) */
+    double       unitsPerDiv;  /* цена деления по вертикали (ручная) */
     double       lastSampleT;  /* время последней записанной точки */
     CircuitSim  *sim;          /* привязанный симулятор */
 } Scope;
@@ -75,6 +77,14 @@ void   scope_sample(Scope *s);
  * 1..4096; больше — длиннее окно времени. */
 void   scope_set_plot_speed(Scope *s, int plotSpeed);
 int    scope_plot_speed(const Scope *s);
+
+/* Цена деления по вертикали (ручная). По умолчанию 5. */
+void   scope_set_units_per_div(Scope *s, double upDiv);
+double scope_units_per_div(const Scope *s);
+
+/* Показать/скрыть сигнал канала (checkbox в окне осциллографа). */
+void   scope_set_channel_visible(Scope *s, int idx, int visible);
+int    scope_channel_visible(const Scope *s, int idx);
 
 /* Текущее значение канала (свежая точка). */
 double scope_channel_value(const ScopeChannel *ch);
