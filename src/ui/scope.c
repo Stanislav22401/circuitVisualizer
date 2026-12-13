@@ -213,10 +213,11 @@ static int toolbar_width(void)
 }
 
 /* Разложить одну строку панели: кнопка1 | кнопка2 | подпись+поле.
- * Ширины колонок задаются снаружи — одинаковы для обеих строк. */
+ * Ширины колонок задаются снаружи — одинаковы для обеих строк. Поле
+ * тянется до правого края за вычетом отступа MARGIN. */
 static void layout_toolbar_row(HWND hB1, HWND hB2, HWND hLbl, HWND hEdit,
                                int c1, int c2, int lblw, const wchar_t *lbl,
-                               int y, int bh)
+                               int clientW, int y, int bh)
 {
     int x = MARGIN;
     MoveWindow(hB1, x, y, c1, bh, TRUE);
@@ -225,7 +226,9 @@ static void layout_toolbar_row(HWND hB1, HWND hB2, HWND hLbl, HWND hEdit,
     x += c2 + MARGIN + 6;
     MoveWindow(hLbl, x, y + 4, text_w(lbl) + 4, bh, TRUE);
     x += lblw;
-    MoveWindow(hEdit, x, y, 90, bh, TRUE);
+    int ew = clientW - x - MARGIN;   /* правый отступ = MARGIN, как слева */
+    if (ew < 40) ew = 40;
+    MoveWindow(hEdit, x, y, ew, bh, TRUE);
 }
 
 /* Разложить элементы управления по текущему размеру окна. */
@@ -241,10 +244,10 @@ static void scope_layout(ScopeWindow *sw)
 
     /* Ряд 1: Добавить напряжение | Очистить данные | Диапазон, с: */
     layout_toolbar_row(sw->hAddV, sw->hClear, sw->hRangeLabel, sw->hRange,
-                       c1, c2, lblw, L"Диапазон, с:", y1, bh);
+                       c1, c2, lblw, L"Диапазон, с:", sw->clientW, y1, bh);
     /* Ряд 2: Добавить ток | Удалить каналы | ед/дел: */
     layout_toolbar_row(sw->hAddI, sw->hRemove, sw->hUpDivLabel, sw->hUpDiv,
-                       c1, c2, lblw, L"ед/дел:", y2, bh);
+                       c1, c2, lblw, L"ед/дел:", sw->clientW, y2, bh);
 
     /* Строки источников — под графиком. */
     int ry = sources_top(sw);
