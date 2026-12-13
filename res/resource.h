@@ -51,8 +51,6 @@
 #define IDM_SCOPE_ADDI      2311
 #define IDM_SCOPE_CLEAR     2312
 #define IDM_SCOPE_REMOVE    2313
-#define IDM_SCOPE_WINLONG   2314
-#define IDM_SCOPE_WINSHORT  2315
 
 /* Меню «Рисовать»: команды добавления элементов (IDM_DRAW_BASE + индекс
  * в палитре). */

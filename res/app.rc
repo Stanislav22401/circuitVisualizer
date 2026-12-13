@@ -100,18 +100,15 @@ BEGIN
         MENUITEM "Увеличить\tCtrl++",      IDM_VIEW_ZOOMIN
         MENUITEM "Уменьшить\tCtrl+-",      IDM_VIEW_ZOOMOUT
         MENUITEM SEPARATOR
-        MENUITEM "Осциллограф",            IDM_VIEW_SCOPE
+        MENUITEM "Осциллограф\tO",         IDM_VIEW_SCOPE
         POPUP "Осциллограф"
         BEGIN
-            MENUITEM "Показать окно",          IDM_VIEW_SCOPE
+            MENUITEM "Открыть/закрыть",        IDM_VIEW_SCOPE
             MENUITEM "Добавить напряжение",    IDM_SCOPE_ADDV
             MENUITEM "Добавить ток",           IDM_SCOPE_ADDI
             MENUITEM SEPARATOR
             MENUITEM "Очистить данные",        IDM_SCOPE_CLEAR
             MENUITEM "Удалить каналы",         IDM_SCOPE_REMOVE
-            MENUITEM SEPARATOR
-            MENUITEM "Диапазон длиннее",       IDM_SCOPE_WINLONG
-            MENUITEM "Диапазон короче",        IDM_SCOPE_WINSHORT
         END
     END
     POPUP "Справка"
@@ -138,6 +135,7 @@ BEGIN
     VK_SPACE,       IDM_SIM_RUN,        VIRTKEY
     VK_ESCAPE,      IDM_SIM_RESET,      VIRTKEY
     "H",            IDM_VIEW_VALUES,    VIRTKEY
+    "O",            IDM_VIEW_SCOPE,     VIRTKEY
     VK_ADD,         IDM_VIEW_ZOOMIN,    VIRTKEY, CONTROL
     VK_OEM_PLUS,    IDM_VIEW_ZOOMIN,    VIRTKEY, CONTROL
     VK_SUBTRACT,    IDM_VIEW_ZOOMOUT,   VIRTKEY, CONTROL

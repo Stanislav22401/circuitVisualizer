@@ -203,12 +203,13 @@ static void toolbar_columns(int *c1, int *c2, int *lblw)
     *lblw = lw + 6;
 }
 
-/* Ширина панели управления: отступ + три колонки + отступы. */
+/* Ширина клиентской области: ровно по правому краю полей ввода. */
 static int toolbar_width(void)
 {
     int c1, c2, lblw;
     toolbar_columns(&c1, &c2, &lblw);
-    return MARGIN + c1 + MARGIN + c2 + MARGIN + 6 + lblw + 90 + MARGIN;
+    /* Правый край поля = MARGIN + c1 + MARGIN + c2 + MARGIN + 6 + lblw + 90. */
+    return MARGIN + c1 + MARGIN + c2 + MARGIN + 6 + lblw + 90;
 }
 
 /* Разложить одну строку панели: кнопка1 | кнопка2 | подпись+поле.
@@ -427,8 +428,6 @@ static LRESULT CALLBACK ScopeWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM 
         sw->hWnd = hWnd;
         sw->hOwner = GetWindow(hWnd, GW_OWNER);   /* родитель через владельца */
         sw->fixedClientW = toolbar_width();
-        if (sw->fixedClientW < 600)
-            sw->fixedClientW = 600;
         sw->clientW = sw->fixedClientW;
         sw->clientH = desired_client_h(sw);
         sw->cursorX = -1;

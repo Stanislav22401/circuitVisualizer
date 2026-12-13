@@ -1164,20 +1164,18 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             invalidate_canvas(st, hWnd);
             break;
         case IDM_VIEW_SCOPE:
-            /* Показать окно осциллографа; при первом открытии добавить
-             * каналы для всех выделенных элементов. */
+            /* Переключить окно осциллографа: закрыто — открыть,
+             * открыто — скрыть. Каналы при этом не добавляются. */
             if (!st->hScope)
                 st->hScope = scope_window_create(
                     GetModuleHandleW(NULL), hWnd, st->scope);
-            if (st->ed->selCount > 0) {
-                for (int i = 0; i < st->ed->selCount; i++) {
-                    CircuitElm *e = st->sim->elms[st->ed->selection[i]];
-                    scope_add_channel(st->scope, e, SCOPE_VOLTAGE);
-                }
-            }
             if (st->hScope) {
-                ShowWindow(st->hScope, SW_SHOW);
-                SetForegroundWindow(st->hScope);
+                if (IsWindowVisible(st->hScope)) {
+                    ShowWindow(st->hScope, SW_HIDE);
+                } else {
+                    ShowWindow(st->hScope, SW_SHOW);
+                    SetForegroundWindow(st->hScope);
+                }
             }
             break;
         case IDM_SCOPE_ADDV:
@@ -1200,18 +1198,6 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
             /* Удалить все каналы (простая очистка списка). */
             while (st->scope->channelCount > 0)
                 scope_remove_channel(st->scope, 0);
-            if (st->hScope)
-                InvalidateRect(st->hScope, NULL, FALSE);
-            break;
-        case IDM_SCOPE_WINLONG:
-            scope_set_time_range(st->scope,
-                                 scope_time_range(st->scope) * 2.0);
-            if (st->hScope)
-                InvalidateRect(st->hScope, NULL, FALSE);
-            break;
-        case IDM_SCOPE_WINSHORT:
-            scope_set_time_range(st->scope,
-                                 scope_time_range(st->scope) / 2.0);
             if (st->hScope)
                 InvalidateRect(st->hScope, NULL, FALSE);
             break;
